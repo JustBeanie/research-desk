@@ -1,13 +1,11 @@
 import asyncio
 import time
-from urllib.parse import urlsplit
 
 import jwt
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.fastmcp import FastMCP
-from mcp.server.transport_security import TransportSecuritySettings
+from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from .providers import Provider
@@ -71,17 +69,12 @@ class OAuthVerifier:
 
 
 def build_mcp(config, client, service):
-    server = FastMCP(
+    server = MCPServer(
         "Research Desk",
         instructions="Create a cited brief using a public web page or documentation search. Inputs may go to the selected AI provider.",
-        stateless_http=True, json_response=True, max_request_body_size=16384,
         token_verifier=OAuthVerifier(config, client),
         auth=AuthSettings(
             issuer_url=config.issuer, resource_server_url=config.mcp_url, validate_token_resource=True,
-        ),
-        transport_security=TransportSecuritySettings(
-            allowed_hosts=[urlsplit(config.mcp_url).netloc],
-            allowed_origins=["https://chatgpt.com"],
         ),
     )
 
@@ -91,7 +84,7 @@ def build_mcp(config, client, service):
             raise PermissionError("OAuth permission required")
 
     @server.tool(
-        annotations=ToolAnnotations(readOnlyHint=False, idempotentHint=True, openWorldHint=True),
+        annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True, open_world_hint=True),
         meta={"securitySchemes": [{"type": "oauth2", "scopes": [CREATE_SCOPE]}]},
     )
     async def create_brief(question: str, request_id: str, provider: Provider = "openai") -> dict:
@@ -103,7 +96,7 @@ def build_mcp(config, client, service):
             return {"error": str(exc)}
 
     @server.tool(
-        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
         meta={"securitySchemes": [{"type": "oauth2", "scopes": [READ_SCOPE]}]},
     )
     async def get_brief(job_id: str) -> dict:

@@ -8,6 +8,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from mcp.server.transport_security import TransportSecuritySettings
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.templating import Jinja2Templates
 
@@ -37,8 +38,17 @@ def create_app(config=None, transport=None):
         limits=limits, mounts=mounts,
     )
     service = ResearchService(config, client)
-    mcp = build_mcp(config, client, service) if config.mcp_url else None
-    mcp_app = mcp.streamable_http_app() if mcp else None
+    mcp_host = urlsplit(config.mcp_url).netloc if config.mcp_url else None
+    mcp = build_mcp(config, client, service) if mcp_host else None
+    mcp_app = None
+    if mcp:
+        mcp_app = mcp.streamable_http_app(
+            stateless_http=True, json_response=True, max_request_body_size=16384,
+            transport_security=TransportSecuritySettings(
+                allowed_hosts=[mcp_host],
+                allowed_origins=["https://chatgpt.com"],
+            ),
+        )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -57,7 +67,6 @@ def create_app(config=None, transport=None):
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     browser_host = urlsplit(config.browser_origin).netloc
-    mcp_host = urlsplit(config.mcp_url).netloc if mcp else None
 
     @app.middleware("http")
     async def route_gate(request, call_next):
