@@ -72,3 +72,28 @@ async def test_fixture_retrieval_and_model_controls(tmp_path, name):
         citation = "S2"
         with pytest.raises(UpstreamError, match="outside"):
             await generate(config, client, name, "sample", sources)
+
+
+@pytest.mark.parametrize(("provider", "response", "error_pattern"), [
+    ("openai", {"status": "completed", "output": [
+        {"type": "message", "content": [{"type": "refusal", "refusal": "Fixture response"}]},
+    ]}, "declined"),
+    ("openai", {"status": "incomplete", "incomplete_details": {"reason": "content_filter"}}, "declined"),
+    ("openai", {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}}, "response limit"),
+    ("openai", {"status": "incomplete", "incomplete_details": None}, "stopped"),
+    ("openai", {"status": "completed", "output": []}, "did not return a usable brief"),
+    ("openrouter", {"choices": [{"finish_reason": "content_filter"}]}, "declined"),
+    ("openrouter", {"choices": [{"finish_reason": "length"}]}, "response limit"),
+    ("openrouter", {"choices": [{"finish_reason": "stop", "message": {"refusal": "Fixture response"}}]}, "declined"),
+    ("openrouter", {"choices": [{"finish_reason": "stop", "message": None}]}, "did not return a usable brief"),
+])
+async def test_provider_reports_failure_reason(tmp_path, provider, response, error_pattern):
+    config = Config(
+        tmp_path / "data.sqlite3", "https://desk.example.com", "reader", "owner",
+        webhook="https://workflow.example.com/webhook", webhook_token="fixture",
+        openai_key="fixture", openrouter_key="fixture",
+    )
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=response))
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(UpstreamError, match=error_pattern):
+            await generate(config, client, provider, "sample", [])
