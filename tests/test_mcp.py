@@ -8,7 +8,7 @@ from starlette.testclient import TestClient
 
 from research_desk.app import create_app
 from research_desk.config import Config
-from research_desk.oauth import CLIENT_ID, METADATA_PATH, READ_SCOPE
+from research_desk.oauth import CLIENT_ID, CREATE_SCOPE, METADATA_PATH, READ_SCOPE
 
 
 def test_authenticated_mcp_discovery_and_scope_isolation(tmp_path):
@@ -45,13 +45,29 @@ def test_authenticated_mcp_discovery_and_scope_isolation(tmp_path):
         assert unauth.status_code == 401
         assert METADATA_PATH in unauth.headers["www-authenticate"]
 
-        def send(value, payload=call):
-            return client.post("/mcp", json=payload, headers=accept | {"Authorization": f"Bearer {value}"})
+        def send(value, payload=call, headers=None):
+            return client.post("/mcp", json=payload, headers=accept | {"Authorization": f"Bearer {value}"} | (
+                headers or {}
+            ))
 
         for invalid in (token(exp=now - 1), token(aud=issuer), token(iss=host), token(sub="other"), token(client_id="other")):
             assert send(invalid).status_code == 401
         listing = send(token()).json()["result"]["tools"]
         assert {tool["name"] for tool in listing} == {"create_brief", "get_brief"}
+        assert {tool["name"]: tool["_meta"]["securitySchemes"][0]["scopes"] for tool in listing} == {
+            "create_brief": [CREATE_SCOPE], "get_brief": [READ_SCOPE],
+        }
+        assert send(token(), headers={"Origin": "https://untrusted.example.org"}).status_code == 403
+        oversized = call | {"params": {"_meta": {"padding": "x" * 16384}}}
+        assert send(token(), oversized).status_code == 413
+
+        modern = {"MCP-Protocol-Version": "2026-07-28", "MCP-Method": "server/discover", "Origin": "https://chatgpt.com"}
+        discover = {"jsonrpc": "2.0", "id": 3, "method": "server/discover", "params": {"_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": "Fixture client", "version": "1"},
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }}}
+        assert "tools" in send(token(), discover, modern).json()["result"]["capabilities"]
 
         create = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
             "name": "create_brief", "arguments": {"question": "Example question", "request_id": "unneeded"},
