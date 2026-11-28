@@ -1,8 +1,8 @@
 """Reject tracked lab configuration and key material before mirroring."""
-from pathlib import PurePosixPath
 import re
 import subprocess
 import sys
+from pathlib import PurePosixPath
 
 FORBIDDEN_SUFFIXES = {".key", ".pem", ".crt", ".cer", ".p12", ".pfx", ".pub", ".kubeconfig"}
 FORBIDDEN = (

@@ -1,0 +1,8 @@
+**
+!pyproject.toml
+!uv.lock
+!research_desk/
+!research_desk/**
+!scripts/
+!scripts/backup_sqlite.py
+**/__pycache__/

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Desk</title>
+  <link rel="stylesheet" href="/static/desk.css">
+  <script src="/static/desk.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <a href="/">Research Desk</a>
+      {% if demo %}<span>Sample data</span>{% endif %}
+    </header>
+    <div class="layout">
+      <section class="workspace" aria-labelledby="new-brief">
+        <h1 id="new-brief">New research brief</h1>
+        <form method="post" action="/briefs">
+          <input type="hidden" name="request_id" value="{{ request_id }}">
+          <label for="question">Question or public documentation URL</label>
+          <textarea id="question" name="question" rows="3" maxlength="600" required
+            placeholder="What changed in the latest K3s release?"></textarea>
+          <div class="controls">
+            <div>
+              <label for="provider">AI provider</label>
+              <select id="provider" name="provider">
+                {% if demo or openai %}<option value="openai">OpenAI</option>{% endif %}
+                {% if demo or openrouter %}<option value="openrouter">OpenRouter</option>{% endif %}
+              </select>
+            </div>
+            <button type="submit">Create brief</button>
+          </div>
+        </form>
+        {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+        {% if brief %}
+        <article class="result">
+          {% if brief.result %}
+            <h2>{{ brief.result.title }}</h2>
+            <ul>
+              {% for fact in brief.result.facts %}
+              <li>{{ fact.text }} <span class="cite">{% for id in fact.source_ids %}<a href="#{{ id }}">{{ id }}</a>{% endfor %}</span></li>
+              {% endfor %}
+            </ul>
+            <h3>Sources</h3>
+            <ol>
+              {% for source in brief.result.sources %}
+              <li id="{{ source.id }}"><a href="{{ source.url }}">{{ source.title }}</a></li>
+              {% endfor %}
+            </ol>
+            <div class="actions">
+              <a href="/briefs/{{ brief.id }}/markdown">Download Markdown</a>
+              {% if dav %}<form action="/briefs/{{ brief.id }}/export" method="post"><button>Save to Nextcloud</button></form>{% endif %}
+            </div>
+          {% elif brief.error %}
+            <h2>{{ brief.query }}</h2>
+            <p class="error" role="status">{{ brief.error }}</p>
+          {% else %}
+            <h2>{{ brief.query }}</h2>
+            <p role="status" data-poll="/briefs/{{ brief.id }}/status">Your brief is {{ brief.status }}.</p>
+            <a href="/briefs/{{ brief.id }}">Refresh status</a>
+          {% endif %}
+        </article>
+        {% endif %}
+      </section>
+      <aside aria-labelledby="recent-heading">
+        <h2 id="recent-heading">Recent briefs</h2>
+        {% if jobs %}
+          <ul>
+            {% for job in jobs %}
+            <li><a href="/briefs/{{ job.id }}">{{ job.query }}</a><small>{{ job.status }}</small></li>
+            {% endfor %}
+          </ul>
+        {% else %}<p>Your briefs will appear here.</p>{% endif %}
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

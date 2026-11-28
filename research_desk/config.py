@@ -1,0 +1,71 @@
+from dataclasses import dataclass
+from os import environ
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+@dataclass(frozen=True)
+class Config:
+    database: Path
+    browser_origin: str
+    browser_user: str
+    owner: str
+    demo: bool = False
+    webhook: str = ""
+    webhook_token: str = ""
+    openai_key: str = ""
+    openrouter_key: str = ""
+    dav_url: str = ""
+    dav_user: str = ""
+    dav_password: str = ""
+    mcp_url: str = ""
+    issuer: str = ""
+    oauth_subject: str = ""
+    day_limit: int = 10
+    month_limit: int = 200
+
+    def __post_init__(self):
+        browser = urlsplit(self.browser_origin)
+        if self.demo:
+            if browser.hostname not in {"127.0.0.1", "localhost"} or self.mcp_url:
+                raise ValueError("Demo mode requires a loopback browser and disables remote MCP")
+            return
+        if not browser.hostname or browser.username or self.browser_origin != f"https://{browser.netloc}":
+            raise ValueError("Set a canonical HTTPS browser origin")
+        if not (self.webhook and self.webhook_token and self.browser_user and self.owner):
+            raise ValueError("Set the webhook, its credential and the browser account")
+        webhook = urlsplit(self.webhook)
+        if webhook.scheme not in {"http", "https"} or not webhook.hostname or webhook.username:
+            raise ValueError("Set a valid private webhook URL")
+        dav = urlsplit(self.dav_url)
+        if self.dav_url and (dav.scheme != "https" or not dav.hostname or not self.dav_user or not self.dav_password):
+            raise ValueError("Nextcloud requires HTTPS and app credentials")
+        if any((self.mcp_url, self.issuer, self.oauth_subject)):
+            mcp, issuer = urlsplit(self.mcp_url), urlsplit(self.issuer)
+            if (
+                not mcp.hostname or mcp.username or self.mcp_url != f"https://{mcp.netloc}/mcp"
+                or mcp.netloc == browser.netloc or not issuer.hostname or issuer.username
+                or self.issuer != f"https://{issuer.netloc}" or not self.oauth_subject
+            ):
+                raise ValueError("MCP requires a separate HTTPS host, OAuth issuer and allowed subject")
+
+    @classmethod
+    def from_env(cls):
+        demo = environ.get("RD_DEMO") == "1"
+        return cls(
+            database=Path(environ.get("RD_DATABASE", "data/research.sqlite3")),
+            browser_origin=environ.get("RD_BROWSER_ORIGIN", "http://127.0.0.1:8000" if demo else ""),
+            browser_user=environ.get("RD_BROWSER_USER", ""),
+            owner=environ.get("RD_OWNER", "demo" if demo else ""),
+            demo=demo,
+            webhook=environ.get("RD_WEBHOOK", ""),
+            webhook_token=environ.get("RD_WEBHOOK_TOKEN", ""),
+            openai_key=environ.get("RD_OPENAI_KEY", ""),
+            openrouter_key=environ.get("RD_OPENROUTER_KEY", ""),
+            dav_url=environ.get("RD_DAV_URL", ""),
+            dav_user=environ.get("RD_DAV_USER", ""),
+            dav_password=environ.get("RD_DAV_PASSWORD", ""),
+            mcp_url=environ.get("RD_MCP_URL", ""),
+            issuer=environ.get("RD_OAUTH_ISSUER", ""),
+            oauth_subject=environ.get("RD_OAUTH_SUBJECT", ""),
+        )

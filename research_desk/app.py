@@ -1,0 +1,159 @@
+import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from starlette.templating import Jinja2Templates
+
+from .config import Config
+from .oauth import CREATE_SCOPE, METADATA_PATH, READ_SCOPE, build_mcp
+from .service import ResearchService, markdown
+from .store import Busy
+
+ROOT = Path(__file__).parent
+TEMPLATES = Jinja2Templates(directory=ROOT / "templates")
+
+
+def create_app(config=None, transport=None):
+    config = config or Config.from_env()
+    client = httpx.AsyncClient(
+        transport=transport, follow_redirects=False, trust_env=False, timeout=45,
+        limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
+    )
+    service = ResearchService(config, client)
+    mcp = build_mcp(config, client, service) if config.mcp_url else None
+    mcp_app = mcp.streamable_http_app() if mcp else None
+
+    @asynccontextmanager
+    async def lifespan(app):
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(client)
+            if mcp:
+                await stack.enter_async_context(mcp.session_manager.run())
+            service.store.initialize()
+            worker = asyncio.create_task(service.worker())
+            app.state.worker = worker
+            try:
+                yield
+            finally:
+                worker.cancel()
+                await asyncio.gather(worker, return_exceptions=True)
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    browser_host = urlsplit(config.browser_origin).netloc
+    mcp_host = urlsplit(config.mcp_url).netloc if mcp else None
+
+    @app.middleware("http")
+    async def route_gate(request, call_next):
+        host = request.headers.get("host")
+        path = request.url.path
+        if mcp_host and host == mcp_host:
+            if path not in {"/mcp", METADATA_PATH}:
+                return Response(status_code=404)
+            if path == METADATA_PATH:
+                return JSONResponse({
+                    "resource": config.mcp_url, "authorization_servers": [config.issuer],
+                    "scopes_supported": [READ_SCOPE, CREATE_SCOPE], "bearer_methods_supported": ["header"],
+                })
+        elif path in {"/livez", "/metrics"}:
+            return await call_next(request)
+        elif host != browser_host or path in {"/mcp", METADATA_PATH}:
+            return Response(status_code=404)
+        elif not config.demo and request.headers.getlist("remote-user") != [config.browser_user]:
+            return Response(status_code=401)
+        elif request.method == "POST":
+            if request.headers.get("origin") != config.browser_origin:
+                return Response(status_code=403)
+            length = request.headers.get("content-length", "")
+            if not length.isascii() or not length.isdecimal() or len(length) > 4 or int(length) > 8192:
+                return Response(status_code=413)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        )
+        return response
+
+    @app.get("/livez")
+    async def health():
+        return Response(status_code=503 if app.state.worker.done() else 204)
+
+    @app.get("/metrics")
+    async def metrics():
+        return Response(generate_latest(service.metrics), headers={"Content-Type": CONTENT_TYPE_LATEST})
+
+    @app.get("/")
+    async def home(request: Request):
+        return render(request)
+
+    def render(request, brief=None, error=None, status=200):
+        return TEMPLATES.TemplateResponse(request, "desk.html", {
+            "request_id": str(uuid4()), "jobs": service.store.recent(config.owner),
+            "brief": brief, "error": error, "dav": bool(config.dav_url),
+            "demo": config.demo, "openai": bool(config.openai_key), "openrouter": bool(config.openrouter_key),
+        }, status_code=status)
+
+    @app.post("/briefs")
+    async def create(request: Request):
+        async with request.form() as form:
+            try:
+                job = service.submit(str(form.get("request_id", "")), str(form.get("question", "")),
+                                     str(form.get("provider", "openai")))
+            except (ValueError, Busy) as exc:
+                return render(request, error=str(exc), status=429 if isinstance(exc, Busy) else 400)
+        return RedirectResponse(f"/briefs/{job}", status_code=303)
+
+    def owner_brief(job):
+        brief = service.store.get(config.owner, job)
+        if not brief:
+            raise HTTPException(404)
+        return brief
+
+    @app.get("/briefs/{job}")
+    async def open_brief(request: Request, job: str):
+        return render(request, owner_brief(job))
+
+    @app.get("/briefs/{job}/status")
+    async def status_brief(job: str):
+        return {"status": owner_brief(job)["status"]}
+
+    def markdown_brief(job):
+        brief = owner_brief(job)
+        if brief["status"] != "complete":
+            raise HTTPException(409)
+        return f"brief-{brief['id']}.md", markdown(brief)
+
+    @app.get("/briefs/{job}/markdown")
+    async def download(job: str):
+        name, content = markdown_brief(job)
+        return PlainTextResponse(content, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.post("/briefs/{job}/export")
+    async def export(job: str):
+        if not config.dav_url:
+            raise HTTPException(404)
+        name, content = markdown_brief(job)
+        try:
+            async with asyncio.timeout(15):
+                async with client.stream(
+                    "PUT", f"{config.dav_url.rstrip('/')}/{name}", content=content.encode(),
+                    auth=(config.dav_user, config.dav_password), headers={"Content-Type": "text/markdown"},
+                ) as response:
+                    response.raise_for_status()
+        except (httpx.HTTPError, TimeoutError) as exc:
+            raise HTTPException(502, "Nextcloud export failed. Try again.") from exc
+        return PlainTextResponse("Brief saved to Nextcloud.")
+
+    app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+    if mcp_app:
+        app.mount("/", mcp_app)
+    return app
