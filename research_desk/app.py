@@ -1,7 +1,7 @@
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -15,7 +15,7 @@ from starlette.templating import Jinja2Templates
 from .config import Config
 from .oauth import CREATE_SCOPE, METADATA_PATH, READ_SCOPE, build_mcp
 from .providers import OPENAI_ENDPOINT, OPENROUTER_ENDPOINT
-from .service import ResearchService, markdown
+from .service import ResearchService, markdown, nextcloud_filename
 from .store import Busy
 
 ROOT = Path(__file__).parent
@@ -148,27 +148,39 @@ def create_app(config=None, transport=None):
     async def status_brief(job: str):
         return {"status": owner_brief(job)["status"]}
 
-    def markdown_brief(job):
+    def completed_brief(job):
         brief = owner_brief(job)
         if brief["status"] != "complete":
             raise HTTPException(409)
-        return f"brief-{brief['id']}.md", markdown(brief)
+        return brief
 
     @app.get("/briefs/{job}/markdown")
     async def download(job: str):
-        name, content = markdown_brief(job)
-        return PlainTextResponse(content, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        brief = completed_brief(job)
+        return PlainTextResponse(
+            markdown(brief), headers={"Content-Disposition": f'attachment; filename="brief-{brief["id"]}.md"'},
+        )
 
     @app.post("/briefs/{job}/export")
     async def export(job: str):
         if not config.dav_url:
             raise HTTPException(404)
-        name, content = markdown_brief(job)
+        brief = completed_brief(job)
+        base = config.dav_url.rstrip("/")
+        legacy = f"{base}/brief-{brief['id']}.md"
+        auth = (config.dav_user, config.dav_password)
         try:
             async with asyncio.timeout(15):
+                # Reuse the file if an older version of Research Desk already saved this brief.
+                previous = await client.head(legacy, auth=auth)
+                if previous.status_code == 404:
+                    target = f"{base}/{quote(nextcloud_filename(brief), safe='')}"
+                else:
+                    previous.raise_for_status()
+                    target = legacy
                 async with client.stream(
-                    "PUT", f"{config.dav_url.rstrip('/')}/{name}", content=content.encode(),
-                    auth=(config.dav_user, config.dav_password), headers={"Content-Type": "text/markdown"},
+                    "PUT", target, content=markdown(brief).encode(),
+                    auth=auth, headers={"Content-Type": "text/markdown"},
                 ) as response:
                     response.raise_for_status()
         except (httpx.HTTPError, TimeoutError) as exc:

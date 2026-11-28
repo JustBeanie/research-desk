@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from unicodedata import normalize
 from uuid import UUID
 
 from prometheus_client import CollectorRegistry, Counter, Histogram, PlatformCollector, ProcessCollector
@@ -10,6 +11,13 @@ from .retrieval import UpstreamError, retrieve, validate_query
 from .store import Store
 
 log = logging.getLogger(__name__)
+
+
+def nextcloud_filename(brief):
+    title = normalize("NFKC", brief["result"]["title"]).lower()
+    slug = "-".join(re.findall(r"[^\W_]+", title))
+    slug = slug.encode("utf-8")[:80].decode("utf-8", errors="ignore").rstrip("-")
+    return f"{brief['created'][:10]}-{slug or 'research-brief'}--{brief['id']}.md"
 
 
 def markdown(brief):
