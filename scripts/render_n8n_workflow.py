@@ -65,7 +65,7 @@ return urls.length ? urls.map(url => ({json: {url}})) : [{json: {skip: true}}];
             "method": "POST", "url": "http://firecrawl.example.internal:3002/v2/scrape",
             "sendBody": True, "specifyBody": "json",
             "jsonBody": """={{ JSON.stringify({ url: $json.url, formats: ['markdown'],
-                onlyMainContent: true, maxAge: 0, timeout: 12000 }) }}""",
+                onlyMainContent: true, timeout: 12000 }) }}""",
             "options": HTTP_OPTIONS,
         }, onError="continueRegularOutput"),
         node(6, "code", 2, {"jsCode": CHECK_URL + """
