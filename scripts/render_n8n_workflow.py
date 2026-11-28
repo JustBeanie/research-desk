@@ -30,7 +30,7 @@ def workflow():
         node(0, "webhook", 2.1, {
             "httpMethod": "POST", "path": "research-desk", "authentication": "headerAuth",
             "responseMode": "lastNode", "responseData": "firstEntryJson",
-        }),
+        }, webhookId=str(uuid5(NAMESPACE_URL, "research-desk:protected-webhook"))),
         node(1, "if", 2.2, {"conditions": {
             "options": {"caseSensitive": True, "typeValidation": "strict", "version": 2},
             "conditions": [{
