@@ -15,7 +15,7 @@ jobs:
       CI_SERVER: ${{ github.server_url }}
       CI_REPOSITORY: ${{ github.repository }}
       CI_COMMIT: ${{ github.sha }}
-      CI_RUN_ID: ${{ github.run_id }}
+      CI_RUN_NUMBER: ${{ github.run_number }}
       CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Validate the exact Forgejo commit
@@ -25,7 +25,7 @@ jobs:
             curl --silent --show-error --fail --output /dev/null --max-time 30 \
               --header "Authorization: token $CI_TOKEN" \
               --header 'Content-Type: application/json' \
-              --data "{\"state\":\"$1\",\"context\":\"validate\",\"target_url\":\"$CI_SERVER/$CI_REPOSITORY/actions/runs/$CI_RUN_ID\"}" \
+              --data "{\"state\":\"$1\",\"context\":\"validate\",\"description\":\"Research Desk validation $1\",\"target_url\":\"$CI_SERVER/$CI_REPOSITORY/actions/runs/$CI_RUN_NUMBER\"}" \
               "$CI_SERVER/api/v1/repos/$CI_REPOSITORY/statuses/$CI_COMMIT"
           }
           post_status pending
