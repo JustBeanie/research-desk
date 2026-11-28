@@ -4,4 +4,6 @@ Open an issue for a bug or a change you want to discuss. Include the affected ve
 
 Fork the GitHub mirror and open a pull request with a focused change. Maintainers review and land changes in Forgejo. The next validated mirror update includes the resulting commit.
 
+GitHub Actions runs the fixture tests and scans on pull requests. The checks use public sample data and run on a GitHub-hosted runner. Run `uv run --locked ruff check .` and `uv run --locked pytest -q` before opening your PR.
+
 For security reports, follow the [security policy](SECURITY.md).
