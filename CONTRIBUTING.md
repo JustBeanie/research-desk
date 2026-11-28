@@ -6,4 +6,6 @@ Fork the GitHub mirror and open a pull request with a focused change. Maintainer
 
 GitHub Actions runs the fixture tests and scans on pull requests. The checks use public sample data and run on a GitHub-hosted runner. Run `uv run --locked ruff check .` and `uv run --locked pytest -q` before opening your PR.
 
+Forgejo Actions validates maintainer pushes before merging or mirroring. Apply reviewed contributions to a maintainer branch to run this check. Keep external pull request execution on GitHub.
+
 For security reports, follow the [security policy](SECURITY.md).
