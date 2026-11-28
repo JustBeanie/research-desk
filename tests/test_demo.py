@@ -14,11 +14,14 @@ def test_browser_demo(tmp_path):
     origin = "http://127.0.0.1:8000"
     config = Config(tmp_path / "test.sqlite3", origin, "", "demo", demo=True)
     with TestClient(create_app(config), base_url=origin) as browser:
-        assert "Research Desk" in browser.get("/").text
+        home = browser.get("/")
+        assert "Research Desk" in home.text
+        assert home.headers["referrer-policy"] == "same-origin"
         assert browser.get("/mcp").status_code == 404
         assert browser.get("/livez").status_code == 204
         form = {"request_id": str(uuid4()), "question": "What changed?", "provider": "openrouter"}
         assert browser.post("/briefs", data=form).status_code == 403
+        assert browser.post("/briefs", data=form, headers={"Origin": "null"}).status_code == 403
         result = browser.post("/briefs", data=form, headers={"Origin": origin}, follow_redirects=False)
         assert result.status_code == 303
         page = browser.get(result.headers["location"])
