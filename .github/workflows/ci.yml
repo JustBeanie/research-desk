@@ -35,5 +35,45 @@ jobs:
           curl -fsSL https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz -o "$tool/trivy.tar.gz"
           echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $tool/trivy.tar.gz" | sha256sum -c -
           tar -xzf "$tool/trivy.tar.gz" -C "$tool" trivy
-          docker build -f Containerfile -t research-desk:ci .
+          docker build -f Containerfile --label "org.opencontainers.image.revision=$GITHUB_SHA" -t research-desk:ci .
           "$tool/trivy" image --disable-telemetry --skip-version-check --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 research-desk:ci
+      - name: Save the scanned image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'JustBeanie/research-desk'
+        run: docker save -o "$RUNNER_TEMP/research-desk.tar" research-desk:ci
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'JustBeanie/research-desk'
+        with:
+          name: scanned-image
+          path: ${{ runner.temp }}/research-desk.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'JustBeanie/research-desk'
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: research-desk-oci-publication
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: scanned-image
+      - name: Publish the scanned image to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker load --input research-desk.tar
+          docker tag research-desk:ci "$image:sha-$GITHUB_SHA"
+          docker push "$image:sha-$GITHUB_SHA"
+          current="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)"
+          if [ "$current" = "$GITHUB_SHA" ]; then
+            docker tag research-desk:ci "$image:main"
+            docker push "$image:main"
+          fi

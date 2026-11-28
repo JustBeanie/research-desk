@@ -18,9 +18,9 @@
         <h1 id="new-brief">New research brief</h1>
         <form method="post" action="/briefs">
           <input type="hidden" name="request_id" value="{{ request_id }}">
-          <label for="question">Question or public documentation URL</label>
-          <textarea id="question" name="question" rows="3" maxlength="600" required
-            placeholder="What changed in the latest K3s release?"></textarea>
+          <label for="question">Question or public web page URL</label>
+          <textarea id="question" name="question" rows="3" maxlength="1800" required
+            placeholder="What changed in the latest K3s release?">{{ question }}</textarea>
           <div class="controls">
             <div>
               <label for="provider">AI provider</label>

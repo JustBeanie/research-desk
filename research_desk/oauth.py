@@ -73,7 +73,7 @@ class OAuthVerifier:
 def build_mcp(config, client, service):
     server = FastMCP(
         "Research Desk",
-        instructions="Create a cited brief using approved public documentation. Inputs may go to the selected AI provider.",
+        instructions="Create a cited brief using a public web page or documentation search. Inputs may go to the selected AI provider.",
         stateless_http=True, json_response=True, max_request_body_size=16384,
         token_verifier=OAuthVerifier(config, client),
         auth=AuthSettings(
