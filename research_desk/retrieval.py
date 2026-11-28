@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .official_sources import approved_release_url
 from .public_url import MAX_URL_LENGTH, public_page_url
 
 ORIGINS = frozenset({
@@ -84,7 +85,7 @@ async def retrieve(config, client, query):
         if not isinstance(source, dict):
             continue
         url = source.get("url")
-        if not check_url(url) or url in seen:
+        if not (check_url(url) or (not page_url and approved_release_url(url))) or url in seen:
             continue
         if not isinstance(source.get("title"), str) or not isinstance(source.get("text"), str):
             continue
