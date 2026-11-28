@@ -13,6 +13,7 @@ from starlette.templating import Jinja2Templates
 
 from .config import Config
 from .oauth import CREATE_SCOPE, METADATA_PATH, READ_SCOPE, build_mcp
+from .providers import OPENAI_ENDPOINT, OPENROUTER_ENDPOINT
 from .service import ResearchService, markdown
 from .store import Busy
 
@@ -22,9 +23,18 @@ TEMPLATES = Jinja2Templates(directory=ROOT / "templates")
 
 def create_app(config=None, transport=None):
     config = config or Config.from_env()
+    limits = httpx.Limits(max_connections=8, max_keepalive_connections=4)
+    mounts = {}
+    if config.provider_proxy and not config.demo:
+        mounts = {
+            f"https://{urlsplit(endpoint).netloc}": httpx.AsyncHTTPTransport(
+                proxy=config.provider_proxy, trust_env=False, limits=limits,
+            )
+            for endpoint in (OPENAI_ENDPOINT, OPENROUTER_ENDPOINT)
+        }
     client = httpx.AsyncClient(
         transport=transport, follow_redirects=False, trust_env=False, timeout=45,
-        limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
+        limits=limits, mounts=mounts,
     )
     service = ResearchService(config, client)
     mcp = build_mcp(config, client, service) if config.mcp_url else None

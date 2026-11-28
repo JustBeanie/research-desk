@@ -6,6 +6,8 @@ Build the pinned Containerfile with `podman build -t research-desk .`. Run a sin
 
 Set variables from [.env.example](../.env.example) through your secret manager. Restrict ingress to the trusted reverse proxy. The private browser proxy must strip any incoming `Remote-User`, authenticate the caller, and set its own `Remote-User` header. Restrict Internet egress to the configured providers and issuer. Restrict private egress to the webhook and Nextcloud.
 
+Set `RD_PROVIDER_PROXY` to a private HTTP CONNECT proxy when the app's network policy blocks direct Internet access. Allow only the OpenAI and OpenRouter HTTPS hosts in that proxy. Webhook, WebDAV, and OAuth traffic use the app's default connection.
+
 ## Retrieval and export
 
 1. Generate an inactive workflow with `uv run python -m scripts.render_n8n_workflow > workflow.json`. Import it into n8n and replace the placeholder service URLs.
