@@ -6,7 +6,7 @@
 
 Turn a question or a public web page into a brief with citations. Use the browser or an OAuth-capable MCP client. Export finished briefs as Markdown.
 
-<a href="https://www.buymeacoffee.com/JustBeanie"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" width="180"></a>
+<a href="https://www.buymeacoffee.com/JustBeanie"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" width="180" align="middle"></a> <a href="https://github.com/JustBeanie/chill-foss/blob/main/CHILL.md"><img src="docs/chill-foss-banner.svg" alt="Keep It Chill" width="180" align="middle"></a>
 
 ## Architecture
 
