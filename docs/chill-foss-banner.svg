@@ -3,7 +3,7 @@
 <rect width="880" height="220" rx="24" fill="#F4EFE6"/>
 <path d="M0 186 Q110 174 220 186 T440 186 T660 186 T880 186 L880 196 Q880 220 856 220 L24 220 Q0 220 0 196 Z" fill="#9CC5C9" opacity="0.55"/>
 <g transform="translate(36 30) scale(1)">
-  
+
   <defs>
     <clipPath id="logo-disc"><circle cx="80" cy="80" r="74"/></clipPath>
   </defs>
