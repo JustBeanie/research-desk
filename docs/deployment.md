@@ -22,3 +22,5 @@ Remove the public route to roll back exposure. Keep the browser service on its p
 ## Backup and restore
 
 Run `python scripts/backup_sqlite.py /data/research.sqlite3 /backup/research.sqlite3` to create an online, integrity-checked copy. Encrypt the backup and preserve the separate configuration in the secret manager. Restore to an isolated volume and verify a known completed brief and its citations before switching traffic.
+
+CI rehearses this with a sample brief. It takes a backup while the app is running, then opens that copy in a fresh app instance and compares the downloaded Markdown.

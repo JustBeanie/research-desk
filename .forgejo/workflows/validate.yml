@@ -1,0 +1,65 @@
+name: Validate Research Desk
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+jobs:
+  validate:
+    # Public contribution checks run separately on GitHub-hosted runners.
+    if: ${{ github.repository == 'JustBeanie/research-desk' && github.actor == 'JustBeanie' }}
+    runs-on: lab-linux
+    timeout-minutes: 15
+    env:
+      CI_SERVER: ${{ github.server_url }}
+      CI_REPOSITORY: ${{ github.repository }}
+      CI_COMMIT: ${{ github.sha }}
+      CI_RUN_NUMBER: ${{ github.run_number }}
+      CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Validate the exact Forgejo commit
+        run: |
+          set -eu
+          post_status() {
+            curl --silent --show-error --fail --output /dev/null --max-time 30 \
+              --header "Authorization: token $CI_TOKEN" \
+              --header 'Content-Type: application/json' \
+              --data "{\"state\":\"$1\",\"context\":\"validate\",\"description\":\"Research Desk validation $1\",\"target_url\":\"$CI_SERVER/$CI_REPOSITORY/actions/runs/$CI_RUN_NUMBER\"}" \
+              "$CI_SERVER/api/v1/repos/$CI_REPOSITORY/statuses/$CI_COMMIT"
+          }
+          post_status pending
+          work=$(mktemp -d)
+          finish() {
+            result=$?
+            trap - EXIT
+            cd /
+            rm -rf -- "$work"
+            if [ "$result" -eq 0 ]; then
+              post_status success
+            else
+              post_status failure
+            fi
+            exit "$result"
+          }
+          trap finish EXIT
+          cd "$work"
+          cat > askpass <<'EOF'
+          #!/bin/sh
+          case "$1" in
+            *Username*) echo x-access-token ;;
+            *) printf '%s\n' "$CI_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 askpass
+          git init -q source
+          cd source
+          git remote add origin "$CI_SERVER/$CI_REPOSITORY.git"
+          GIT_ASKPASS="$work/askpass" GIT_TERMINAL_PROMPT=0 git fetch --no-tags origin "$CI_COMMIT"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CI_COMMIT"
+          rm -- "$work/askpass"
+          test ! -S /var/run/docker.sock
+          python3 scripts/check_public_tree.py "$CI_COMMIT"
+          gitleaks git --redact --log-opts=HEAD .
+          sh scripts/check_ci.sh
