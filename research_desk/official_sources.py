@@ -13,7 +13,7 @@ from .public_fetch import MAX_TEXT, PageError, PageText, fetch_document, fetch_p
 ATOM = "{http://www.w3.org/2005/Atom}"
 XML_TYPES = {"application/atom+xml", "application/xml", "text/xml"}
 TAG = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9._+@-]|%2[Bb]|%40){0,100}")
-VERSION = re.compile(r"(?<!\w)v?(\d+(?:\.\d+){1,2})(?!\d)")
+VERSION = re.compile(r"(?<!\w)v?([0-9]{1,6}(?:\.[0-9]{1,6}){1,2})(?![0-9]|\.[0-9])")
 PREVIEW = re.compile(r"(?:^(?:alpha|beta|nightly|next)|[-.](?:rc|alpha|beta)[.\d]*|\d[ab]\d+)(?:\+.*)?$",
                      re.IGNORECASE)
 
