@@ -1,0 +1,24 @@
+# Deploy Research Desk
+
+## Container and network
+
+Build the pinned Containerfile with `podman build -t research-desk .`. Run a single worker with a writable volume at `/data` and a read-only root filesystem. Use a pod startup and liveness probe on `/livez`, scrape `/metrics` from private monitoring, and use a Recreate deployment strategy. Do not send these paths through the MCP edge.
+
+Set variables from [.env.example](../.env.example) through your secret manager. Restrict ingress to the trusted reverse proxy. The private browser proxy must strip any incoming `Remote-User`, authenticate the caller, and set its own `Remote-User` header. Restrict Internet egress to the configured providers and issuer. Restrict private egress to the webhook and Nextcloud.
+
+## Retrieval and export
+
+1. Generate an inactive workflow with `uv run python -m scripts.render_n8n_workflow > workflow.json`. Import it into n8n and replace the placeholder service URLs.
+2. Bind a Header Auth credential with name `Authorization` and value `Bearer <shared token>`. Store the same token as `RD_WEBHOOK_TOKEN`. Enable the workflow after its network policy is in place.
+3. Use a Firecrawl deployment whose scraper routes all outbound traffic through an allowlist enforcing the documentation origins in the workflow. Enforce HTTPS, disallow private or reserved destinations and require the policy at each redirect. Restrict network access so direct scraper egress cannot bypass the policy. Workflow URL checks also validate the returned page URL. Commission with a real search and an excluded synthetic redirect before enabling production.
+4. Set the WebDAV URL to an existing dedicated folder, with an app password issued to an account dedicated to Research Desk. Exports use one stable filename per brief.
+
+## Hosted MCP
+
+Use a separate HTTPS hostname and publish only `/mcp` and `/.well-known/oauth-protected-resource/mcp`. Configure an isolated issuer with a pre-registered OAuth client ID of `research-desk-chatgpt`, authorization code flow, S256 PKCE, and ChatGPT's exact displayed callback. Enable RS256 RFC 9068 access tokens, the exact MCP resource audience, and the custom scopes `briefs:read` and `briefs:create`. Set the approved issuer subject in `RD_OAUTH_SUBJECT` and verify the two identity mappings belong to the same owner before enabling the connection.
+
+Remove the public route to roll back exposure. Keep the browser service on its private route.
+
+## Backup and restore
+
+Run `python scripts/backup_sqlite.py /data/research.sqlite3 /backup/research.sqlite3` to create an online, integrity-checked copy. Encrypt the backup and preserve the separate configuration in the secret manager. Restore to an isolated volume and verify a known completed brief and its citations before switching traffic.
