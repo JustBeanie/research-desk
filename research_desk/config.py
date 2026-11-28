@@ -15,6 +15,7 @@ class Config:
     webhook_token: str = ""
     openai_key: str = ""
     openrouter_key: str = ""
+    provider_proxy: str = ""
     dav_url: str = ""
     dav_user: str = ""
     dav_password: str = ""
@@ -30,6 +31,13 @@ class Config:
             if browser.hostname not in {"127.0.0.1", "localhost"} or self.mcp_url:
                 raise ValueError("Demo mode requires a loopback browser and disables remote MCP")
             return
+        if self.provider_proxy:
+            proxy = urlsplit(self.provider_proxy)
+            if (
+                proxy.scheme not in {"http", "https"} or not proxy.hostname or proxy.username is not None
+                or proxy.path not in {"", "/"} or proxy.query or proxy.fragment
+            ):
+                raise ValueError("Set a credential-free HTTP or HTTPS provider proxy URL")
         if not browser.hostname or browser.username or self.browser_origin != f"https://{browser.netloc}":
             raise ValueError("Set a canonical HTTPS browser origin")
         if not (self.webhook and self.webhook_token and self.browser_user and self.owner):
@@ -62,6 +70,7 @@ class Config:
             webhook_token=environ.get("RD_WEBHOOK_TOKEN", ""),
             openai_key=environ.get("RD_OPENAI_KEY", ""),
             openrouter_key=environ.get("RD_OPENROUTER_KEY", ""),
+            provider_proxy=environ.get("RD_PROVIDER_PROXY", ""),
             dav_url=environ.get("RD_DAV_URL", ""),
             dav_user=environ.get("RD_DAV_USER", ""),
             dav_password=environ.get("RD_DAV_PASSWORD", ""),
