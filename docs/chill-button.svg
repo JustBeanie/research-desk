@@ -1,8 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="220" viewBox="0 0 880 220" role="img" aria-label="chill-foss: FOSS that won't raise your cortisol">
-<title>chill-foss</title>
-<rect width="880" height="220" rx="24" fill="#F4EFE6"/>
-<path d="M0 186 Q110 174 220 186 T440 186 T660 186 T880 186 L880 196 Q880 220 856 220 L24 220 Q0 220 0 196 Z" fill="#9CC5C9" opacity="0.55"/>
-<g transform="translate(36 30) scale(1)">
+<svg xmlns="http://www.w3.org/2000/svg" width="545" height="153" viewBox="0 0 545 153" role="img" aria-label="Keep it chill: the Low-Cortisol Project Standard">
+<title>Keep it chill</title>
+<rect width="545" height="153" rx="16" fill="#6B8F71"/>
+<g transform="translate(22 14) scale(0.78)">
 
   <defs>
     <clipPath id="logo-disc"><circle cx="80" cy="80" r="74"/></clipPath>
@@ -41,8 +40,5 @@
   </g>
   <circle cx="80" cy="80" r="76" fill="none" stroke="#6B8F71" stroke-width="5"/>
 </g>
-<g font-family="Trebuchet MS,Segoe UI,Helvetica,Arial,sans-serif">
-<text x="230" y="112" font-size="68" font-weight="bold" fill="#2F4A3A">chill-foss</text>
-<text x="234" y="152" font-size="24" fill="#6B8F71">FOSS that won't raise your cortisol.</text>
-</g>
+<text x="166" y="98" font-family="Trebuchet MS,Segoe UI,Helvetica,Arial,sans-serif" font-size="58" font-weight="bold" fill="#F4EFE6">Keep it chill</text>
 </svg>
