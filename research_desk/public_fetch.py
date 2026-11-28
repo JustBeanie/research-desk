@@ -15,6 +15,7 @@ from .public_url import MAX_URL_LENGTH, public_page_url
 MAX_PAGE_BYTES = 1024 * 1024
 MAX_TEXT = 5000
 REDIRECTS = {301, 302, 303, 307, 308}
+PAGE_TYPES = {"text/html", "application/xhtml+xml", "text/plain"}
 
 
 class PageFailure(Enum):
@@ -26,6 +27,7 @@ class PageFailure(Enum):
     HTTP_ERROR = "The website returned an HTTP error."
     MEDIA_TYPE = "The URL must return a web page or plain text."
     CONTENT_ENCODING = "The page uses an unsupported content encoding."
+    TOO_LARGE = "The response was too large."
     PARSE_ERROR = "The page could not be parsed."
     NO_TEXT = "No readable text was found on the page."
     REDIRECT_LIMIT = "The page redirected too many times."
@@ -93,12 +95,14 @@ async def resolve_public(host, port):
     return str(ipv4[0])
 
 
-async def fetch_page(value, blocked_domains):
+async def fetch_document(value, blocked_domains, media_types, *, exact_url=None, require_complete=False):
     for _ in range(5):
         url = public_page_url(value)
         if url is None:
             raise PageError(PageFailure.INVALID_URL)
         host = url.raw_host.decode("ascii")
+        if exact_url is not None and str(url) != exact_url:
+            raise PageError(PageFailure.BLOCKED_HOST)
         if any(host == domain or host.endswith("." + domain) for domain in blocked_domains):
             raise PageError(PageFailure.BLOCKED_HOST)
         address = await resolve_public(host, url.port or (443 if url.scheme == "https" else 80))
@@ -117,35 +121,42 @@ async def fetch_page(value, blocked_domains):
             if not response.is_success:
                 raise PageError(PageFailure.HTTP_ERROR)
             content_type = response.headers.get("content-type", "").split(";", 1)[0].lower().strip()
-            if content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
+            if content_type not in media_types:
                 raise PageError(PageFailure.MEDIA_TYPE)
             if response.headers.get("content-encoding", "identity").lower() != "identity":
                 raise PageError(PageFailure.CONTENT_ENCODING)
             body = bytearray()
             async for chunk in response.aiter_raw(chunk_size=16384):
+                if require_complete and len(body) + len(chunk) > MAX_PAGE_BYTES:
+                    raise PageError(PageFailure.TOO_LARGE)
                 body.extend(chunk[:MAX_PAGE_BYTES - len(body)])
-                if len(body) >= MAX_PAGE_BYTES:
+                if not require_complete and len(body) >= MAX_PAGE_BYTES:
                     break
             try:
                 decoded = body.decode(response.encoding or "utf-8", errors="replace")
             except LookupError:
                 decoded = body.decode("utf-8", errors="replace")
-        title = host
-        if content_type == "text/plain":
-            text = " ".join(decoded.split())
-        else:
-            parser = PageText()
-            try:
-                parser.feed(decoded)
-                parser.close()
-            except (ValueError, AssertionError) as exc:
-                raise PageError(PageFailure.PARSE_ERROR) from exc
-            title = " ".join(parser.title) or title
-            text = " ".join(parser.preferred or parser.text)
-        if not text:
-            raise PageError(PageFailure.NO_TEXT)
-        return {"url": str(url), "title": title[:200], "text": text[:MAX_TEXT]}
+        return url, content_type, decoded
     raise PageError(PageFailure.REDIRECT_LIMIT)
+
+
+async def fetch_page(value, blocked_domains, *, exact_url=None):
+    url, content_type, decoded = await fetch_document(value, blocked_domains, PAGE_TYPES, exact_url=exact_url)
+    title = url.host
+    if content_type == "text/plain":
+        text = " ".join(decoded.split())
+    else:
+        parser = PageText()
+        try:
+            parser.feed(decoded)
+            parser.close()
+        except (ValueError, AssertionError) as exc:
+            raise PageError(PageFailure.PARSE_ERROR) from exc
+        title = " ".join(parser.title) or title
+        text = " ".join(parser.preferred or parser.text)
+    if not text:
+        raise PageError(PageFailure.NO_TEXT)
+    return {"url": str(url), "title": title[:200], "text": text[:MAX_TEXT]}
 
 
 def create_app():

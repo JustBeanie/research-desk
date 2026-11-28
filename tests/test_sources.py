@@ -37,6 +37,20 @@ async def test_direct_public_page_uses_isolated_fetcher(tmp_path):
                         "text": "Sample public text"}]
 
 
+async def test_question_can_cite_allowlisted_release_from_workflow(tmp_path):
+    config = Config(
+        tmp_path / "data.sqlite3", "https://desk.example.com", "reader", "owner",
+        webhook="https://workflow.example.com/webhook", webhook_token="fixture",
+    )
+    wanted = "https://github.com/k3s-io/k3s/releases/tag/v1.37.2%2Bk3s1"
+    sources = [{"url": url, "title": "Example", "text": "Public release notes."} for url in (
+        wanted, "https://github.com/other/k3s/releases/tag/v1.37.2",
+    )]
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"sources": sources}))
+    async with httpx.AsyncClient(transport=transport) as client:
+        assert [source["url"] for source in await retrieve(config, client, "K3s release notes")] == [wanted]
+
+
 @pytest.mark.parametrize("name", ["openai", "openrouter"])
 async def test_fixture_retrieval_and_model_controls(tmp_path, name):
     config = Config(
