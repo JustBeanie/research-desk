@@ -1,5 +1,6 @@
 import asyncio
 import socket
+from enum import Enum
 from html.parser import HTMLParser
 from ipaddress import ip_address
 from os import environ
@@ -16,8 +17,28 @@ MAX_TEXT = 5000
 REDIRECTS = {301, 302, 303, 307, 308}
 
 
+class PageFailure(Enum):
+    INVALID_URL = "Use a public HTTP or HTTPS URL."
+    BLOCKED_HOST = "This hostname is excluded from public page fetching."
+    DNS_ERROR = "The page hostname could not be resolved."
+    NON_PUBLIC_ADDRESS = "The page resolves to a non-public network address."
+    NO_IPV4 = "The page does not have a public IPv4 address."
+    HTTP_ERROR = "The website returned an HTTP error."
+    MEDIA_TYPE = "The URL must return a web page or plain text."
+    CONTENT_ENCODING = "The page uses an unsupported content encoding."
+    PARSE_ERROR = "The page could not be parsed."
+    NO_TEXT = "No readable text was found on the page."
+    REDIRECT_LIMIT = "The page redirected too many times."
+
+
+PAGE_ERROR_MESSAGES = {failure: failure.value for failure in PageFailure}
+FETCH_UNAVAILABLE = "The public page could not be reached."
+
+
 class PageError(ValueError):
-    pass
+    def __init__(self, failure):
+        super().__init__(failure.value)
+        self.failure = failure
 
 
 class PageText(HTMLParser):
@@ -62,13 +83,13 @@ async def resolve_public(host, port):
     try:
         replies = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError as exc:
-        raise PageError("The page hostname could not be resolved.") from exc
+        raise PageError(PageFailure.DNS_ERROR) from exc
     addresses = {ip_address(reply[4][0]) for reply in replies}
     if not addresses or any(not addr.is_global or addr.is_multicast or addr.is_reserved for addr in addresses):
-        raise PageError("The page resolves to a non-public network address.")
+        raise PageError(PageFailure.NON_PUBLIC_ADDRESS)
     ipv4 = sorted(addr for addr in addresses if addr.version == 4)
     if not ipv4:
-        raise PageError("The page does not have a public IPv4 address.")
+        raise PageError(PageFailure.NO_IPV4)
     return str(ipv4[0])
 
 
@@ -76,10 +97,10 @@ async def fetch_page(value, blocked_domains):
     for _ in range(5):
         url = public_page_url(value)
         if url is None:
-            raise PageError("Use a public HTTP or HTTPS URL.")
+            raise PageError(PageFailure.INVALID_URL)
         host = url.raw_host.decode("ascii")
         if any(host == domain or host.endswith("." + domain) for domain in blocked_domains):
-            raise PageError("This hostname is excluded from public page fetching.")
+            raise PageError(PageFailure.BLOCKED_HOST)
         address = await resolve_public(host, url.port or (443 if url.scheme == "https" else 80))
         # The socket uses the checked IP. TLS still validates the original hostname.
         async with (
@@ -94,12 +115,12 @@ async def fetch_page(value, blocked_domains):
                 value = urljoin(str(url), response.headers["location"])
                 continue
             if not response.is_success:
-                raise PageError(f"The page returned HTTP {response.status_code}.")
+                raise PageError(PageFailure.HTTP_ERROR)
             content_type = response.headers.get("content-type", "").split(";", 1)[0].lower().strip()
             if content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
-                raise PageError("The URL must return a web page or plain text.")
+                raise PageError(PageFailure.MEDIA_TYPE)
             if response.headers.get("content-encoding", "identity").lower() != "identity":
-                raise PageError("The page uses an unsupported content encoding.")
+                raise PageError(PageFailure.CONTENT_ENCODING)
             body = bytearray()
             async for chunk in response.aiter_raw(chunk_size=16384):
                 body.extend(chunk[:MAX_PAGE_BYTES - len(body)])
@@ -118,13 +139,13 @@ async def fetch_page(value, blocked_domains):
                 parser.feed(decoded)
                 parser.close()
             except (ValueError, AssertionError) as exc:
-                raise PageError("The page could not be parsed.") from exc
+                raise PageError(PageFailure.PARSE_ERROR) from exc
             title = " ".join(parser.title) or title
             text = " ".join(parser.preferred or parser.text)
         if not text:
-            raise PageError("No readable text was found on the page.")
+            raise PageError(PageFailure.NO_TEXT)
         return {"url": str(url), "title": title[:200], "text": text[:MAX_TEXT]}
-    raise PageError("The page redirected too many times.")
+    raise PageError(PageFailure.REDIRECT_LIMIT)
 
 
 def create_app():
@@ -153,9 +174,9 @@ def create_app():
             async with asyncio.timeout(20), active:
                 page = await fetch_page(url, blocked)
         except PageError as exc:
-            return JSONResponse({"error": str(exc)})
+            return JSONResponse({"error": PAGE_ERROR_MESSAGES.get(exc.failure, FETCH_UNAVAILABLE)})
         except (httpx.HTTPError, TimeoutError, ValueError):
-            return JSONResponse({"error": "The public page could not be reached."})
+            return JSONResponse({"error": FETCH_UNAVAILABLE})
         return JSONResponse({"source": page})
 
     return app

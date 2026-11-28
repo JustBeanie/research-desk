@@ -31,6 +31,17 @@ async def test_reject_public_names_with_a_private_dns_answer(monkeypatch):
         await public_fetch.resolve_public("example.org", 443)
 
 
+async def test_fetch_error_uses_public_message_instead_of_exception_text(monkeypatch):
+    async def dns(*args, **kwargs):
+        raise OSError("Internal resolver detail")
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", dns)
+    transport = httpx.ASGITransport(app=public_fetch.create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://fetcher") as client:
+        response = await client.post("/fetch", json={"url": "https://example.org/"})
+    assert response.json() == {"error": "The page hostname could not be resolved."}
+
+
 async def test_public_redirect_is_checked_and_connection_uses_resolved_ip(monkeypatch):
     resolved = []
     original_client = httpx.AsyncClient
