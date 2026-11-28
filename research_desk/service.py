@@ -72,7 +72,7 @@ class ResearchService:
             async with asyncio.timeout(90):
                 sources = await retrieve(self.config, self.client, job["query"])
                 if not sources:
-                    raise UpstreamError("No approved public documents were found. Try a direct documentation URL.")
+                    raise UpstreamError("No readable sources were found. Try a direct public web page URL.")
                 brief = await generate(self.config, self.client, job["provider"], job["query"], sources)
             result = brief.model_dump()
             result["sources"] = [{k: v for k, v in source.items() if k != "text"} for source in sources]

@@ -13,6 +13,7 @@ class Config:
     demo: bool = False
     webhook: str = ""
     webhook_token: str = ""
+    public_fetch_url: str = ""
     openai_key: str = ""
     openrouter_key: str = ""
     provider_proxy: str = ""
@@ -45,6 +46,13 @@ class Config:
         webhook = urlsplit(self.webhook)
         if webhook.scheme not in {"http", "https"} or not webhook.hostname or webhook.username:
             raise ValueError("Set a valid private webhook URL")
+        if self.public_fetch_url:
+            fetcher = urlsplit(self.public_fetch_url)
+            if (
+                fetcher.scheme not in {"http", "https"} or not fetcher.hostname or fetcher.username is not None
+                or fetcher.query or fetcher.fragment
+            ):
+                raise ValueError("Set a valid private page fetcher URL")
         dav = urlsplit(self.dav_url)
         if self.dav_url and (dav.scheme != "https" or not dav.hostname or not self.dav_user or not self.dav_password):
             raise ValueError("Nextcloud requires HTTPS and app credentials")
@@ -68,6 +76,7 @@ class Config:
             demo=demo,
             webhook=environ.get("RD_WEBHOOK", ""),
             webhook_token=environ.get("RD_WEBHOOK_TOKEN", ""),
+            public_fetch_url=environ.get("RD_PUBLIC_FETCH_URL", ""),
             openai_key=environ.get("RD_OPENAI_KEY", ""),
             openrouter_key=environ.get("RD_OPENROUTER_KEY", ""),
             provider_proxy=environ.get("RD_PROVIDER_PROXY", ""),

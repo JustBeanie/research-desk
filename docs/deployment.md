@@ -10,6 +10,16 @@ Set `RD_PROVIDER_PROXY` to a private HTTP CONNECT proxy when the app's network p
 
 ## Retrieval and export
 
+For direct public page URLs, run a separate instance of the application image with this command:
+
+```bash
+/app/.venv/bin/uvicorn research_desk.public_fetch:create_app --factory --host 0.0.0.0 --port 8080 --no-access-log --limit-concurrency 8
+```
+
+Set `RD_PUBLIC_FETCH_URL` on Research Desk to the fetcher's private `/fetch` endpoint. Allow requests only from Research Desk, and give the fetcher only DNS and public IPv4 egress on ports 80 and 443. Keep application credentials out of the fetcher. Set its optional `RD_BLOCKED_DOMAINS` to a comma-separated list of domain names that belong to the deployment.
+
+The fetcher reads HTML or plain text. It verifies TLS, rechecks and pins the address at each redirect, and uses no browser cookies. Documentation searches continue through n8n.
+
 1. Generate an inactive workflow with `uv run python -m scripts.render_n8n_workflow > workflow.json`. Import it into n8n and replace the placeholder service URLs.
 2. Bind a Header Auth credential with name `Authorization` and value `Bearer <shared token>`. Store the same token as `RD_WEBHOOK_TOKEN`. Enable the workflow after its network policy is in place.
 3. Use a Firecrawl deployment whose scraper routes all outbound traffic through an allowlist enforcing the documentation origins in the workflow. Enforce HTTPS, disallow private or reserved destinations and require the policy at each redirect. Restrict network access so direct scraper egress cannot bypass the policy. Workflow URL checks also validate the returned page URL. Commission with a real search and an excluded synthetic redirect before enabling production.

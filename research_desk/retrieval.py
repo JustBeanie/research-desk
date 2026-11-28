@@ -4,6 +4,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .public_url import MAX_URL_LENGTH, public_page_url
+
 ORIGINS = frozenset({
     "www.home-assistant.io", "docs.k3s.io", "forgejo.org", "docs.n8n.io", "docs.searxng.org",
 })
@@ -26,10 +28,11 @@ def approved_url(value):
 
 def validate_query(value):
     query = value.strip()
-    if not query or len(query) > 600 or any(ord(char) < 32 and char not in "\n\t" for char in query):
-        raise ValueError("Enter a question or public documentation URL of up to 600 characters.")
-    if re.match(r"^[a-zA-Z][\w+.-]*://", query) and not approved_url(query):
-        raise ValueError("Use an HTTPS URL on one of the approved documentation sites.")
+    if re.match(r"^[a-zA-Z][\w+.-]*://", query):
+        if not public_page_url(query):
+            raise ValueError(f"Use a public HTTP or HTTPS URL of up to {MAX_URL_LENGTH} characters.")
+    elif not query or len(query) > 600 or any(ord(char) < 32 and char not in "\n\t" for char in query):
+        raise ValueError("Enter a question of up to 600 characters or paste a public web page URL.")
     return query
 
 
@@ -56,11 +59,23 @@ async def retrieve(config, client, query):
             "url": "https://docs.k3s.io/release-notes",
             "text": "For this sample, the release notes record upgrade considerations and fixes.",
         }]
-    data = await bounded_json(
-        client, "POST", config.webhook, json={"query": query, "url": query if approved_url(query) else None},
-        headers={"Authorization": f"Bearer {config.webhook_token}", "Accept-Encoding": "identity"},
-    )
-    raw_sources = data.get("sources") if isinstance(data, dict) else None
+    page_url = public_page_url(query)
+    if page_url and config.public_fetch_url:
+        data = await bounded_json(client, "POST", config.public_fetch_url, json={"url": str(page_url)},
+                                  headers={"Accept-Encoding": "identity"})
+        if isinstance(data, dict) and isinstance(data.get("error"), str):
+            raise UpstreamError(data["error"][:250])
+        raw_sources = [data["source"]] if isinstance(data, dict) and isinstance(data.get("source"), dict) else None
+        check_url = public_page_url
+    else:
+        if page_url and not approved_url(query):
+            raise UpstreamError("This deployment needs a public page fetcher to open that link. Try a question.")
+        data = await bounded_json(
+            client, "POST", config.webhook, json={"query": query, "url": query if page_url else None},
+            headers={"Authorization": f"Bearer {config.webhook_token}", "Accept-Encoding": "identity"},
+        )
+        raw_sources = data.get("sources") if isinstance(data, dict) else None
+        check_url = approved_url
     if not isinstance(raw_sources, list) or len(raw_sources) > 5:
         raise UpstreamError("The retrieval workflow returned an unexpected response.")
     sources = []
@@ -69,7 +84,7 @@ async def retrieve(config, client, query):
         if not isinstance(source, dict):
             continue
         url = source.get("url")
-        if not approved_url(url) or url in seen:
+        if not check_url(url) or url in seen:
             continue
         if not isinstance(source.get("title"), str) or not isinstance(source.get("text"), str):
             continue

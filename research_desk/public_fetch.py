@@ -1,0 +1,161 @@
+import asyncio
+import socket
+from html.parser import HTMLParser
+from ipaddress import ip_address
+from os import environ
+from urllib.parse import urljoin
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
+
+from .public_url import MAX_URL_LENGTH, public_page_url
+
+MAX_PAGE_BYTES = 1024 * 1024
+MAX_TEXT = 5000
+REDIRECTS = {301, 302, 303, 307, 308}
+
+
+class PageError(ValueError):
+    pass
+
+
+class PageText(HTMLParser):
+    ignored_tags = frozenset({"script", "style", "template", "noscript", "svg", "nav", "footer", "iframe"})
+
+    def __init__(self):
+        super().__init__()
+        self.title = []
+        self.text = []
+        self.preferred = []
+        self.in_title = False
+        self.main_depth = 0
+        self.ignored = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.ignored_tags:
+            self.ignored.append(tag)
+        elif tag == "title":
+            self.in_title = True
+        elif tag in {"main", "article"}:
+            self.main_depth += 1
+
+    def handle_endtag(self, tag):
+        if self.ignored and tag == self.ignored[-1]:
+            self.ignored.pop()
+        elif tag == "title":
+            self.in_title = False
+        elif tag in {"main", "article"}:
+            self.main_depth = max(0, self.main_depth - 1)
+
+    def handle_data(self, data):
+        if not self.ignored and (data := " ".join(data.split())):
+            if self.in_title:
+                self.title.append(data)
+            else:
+                self.text.append(data)
+                if self.main_depth:
+                    self.preferred.append(data)
+
+
+async def resolve_public(host, port):
+    try:
+        replies = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise PageError("The page hostname could not be resolved.") from exc
+    addresses = {ip_address(reply[4][0]) for reply in replies}
+    if not addresses or any(not addr.is_global or addr.is_multicast or addr.is_reserved for addr in addresses):
+        raise PageError("The page resolves to a non-public network address.")
+    ipv4 = sorted(addr for addr in addresses if addr.version == 4)
+    if not ipv4:
+        raise PageError("The page does not have a public IPv4 address.")
+    return str(ipv4[0])
+
+
+async def fetch_page(value, blocked_domains):
+    for _ in range(5):
+        url = public_page_url(value)
+        if url is None:
+            raise PageError("Use a public HTTP or HTTPS URL.")
+        host = url.raw_host.decode("ascii")
+        if any(host == domain or host.endswith("." + domain) for domain in blocked_domains):
+            raise PageError("This hostname is excluded from public page fetching.")
+        address = await resolve_public(host, url.port or (443 if url.scheme == "https" else 80))
+        # The socket uses the checked IP. TLS still validates the original hostname.
+        async with (
+            httpx.AsyncClient(timeout=7, follow_redirects=False, trust_env=False) as http,
+            http.stream(
+                "GET", url.copy_with(host=address),
+                headers={"Host": host, "Accept-Encoding": "identity", "User-Agent": "Research Desk"},
+                extensions={"sni_hostname": host},
+            ) as response,
+        ):
+            if response.status_code in REDIRECTS and response.headers.get("location"):
+                value = urljoin(str(url), response.headers["location"])
+                continue
+            if not response.is_success:
+                raise PageError(f"The page returned HTTP {response.status_code}.")
+            content_type = response.headers.get("content-type", "").split(";", 1)[0].lower().strip()
+            if content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
+                raise PageError("The URL must return a web page or plain text.")
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise PageError("The page uses an unsupported content encoding.")
+            body = bytearray()
+            async for chunk in response.aiter_raw(chunk_size=16384):
+                body.extend(chunk[:MAX_PAGE_BYTES - len(body)])
+                if len(body) >= MAX_PAGE_BYTES:
+                    break
+            try:
+                decoded = body.decode(response.encoding or "utf-8", errors="replace")
+            except LookupError:
+                decoded = body.decode("utf-8", errors="replace")
+        title = host
+        if content_type == "text/plain":
+            text = " ".join(decoded.split())
+        else:
+            parser = PageText()
+            try:
+                parser.feed(decoded)
+                parser.close()
+            except (ValueError, AssertionError) as exc:
+                raise PageError("The page could not be parsed.") from exc
+            title = " ".join(parser.title) or title
+            text = " ".join(parser.preferred or parser.text)
+        if not text:
+            raise PageError("No readable text was found on the page.")
+        return {"url": str(url), "title": title[:200], "text": text[:MAX_TEXT]}
+    raise PageError("The page redirected too many times.")
+
+
+def create_app():
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    blocked = tuple(domain.strip().lower().strip(".") for domain in environ.get("RD_BLOCKED_DOMAINS", "").split(",")
+                    if domain.strip())
+    active = asyncio.Semaphore(2)
+
+    @app.get("/livez")
+    async def health():
+        return Response(status_code=204)
+
+    @app.post("/fetch")
+    async def fetch(request: Request):
+        length = request.headers.get("content-length", "")
+        if not length.isascii() or not length.isdecimal() or len(length) > 4 or int(length) > 4096:
+            return Response(status_code=413)
+        try:
+            payload = await request.json()
+        except ValueError:
+            return Response(status_code=400)
+        url = payload.get("url") if isinstance(payload, dict) else None
+        if not isinstance(url, str) or len(url) > MAX_URL_LENGTH:
+            return Response(status_code=400)
+        try:
+            async with asyncio.timeout(20), active:
+                page = await fetch_page(url, blocked)
+        except PageError as exc:
+            return JSONResponse({"error": str(exc)})
+        except (httpx.HTTPError, TimeoutError, ValueError):
+            return JSONResponse({"error": "The public page could not be reached."})
+        return JSONResponse({"source": page})
+
+    return app

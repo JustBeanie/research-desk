@@ -106,21 +106,23 @@ def create_app(config=None, transport=None):
     async def home(request: Request):
         return render(request)
 
-    def render(request, brief=None, error=None, status=200):
+    def render(request, brief=None, error=None, status=200, question=""):
         return TEMPLATES.TemplateResponse(request, "desk.html", {
             "request_id": str(uuid4()), "jobs": service.store.recent(config.owner),
             "brief": brief, "error": error, "dav": bool(config.dav_url),
+            "question": question,
             "demo": config.demo, "openai": bool(config.openai_key), "openrouter": bool(config.openrouter_key),
         }, status_code=status)
 
     @app.post("/briefs")
     async def create(request: Request):
         async with request.form() as form:
+            question = str(form.get("question", ""))
             try:
-                job = service.submit(str(form.get("request_id", "")), str(form.get("question", "")),
+                job = service.submit(str(form.get("request_id", "")), question,
                                      str(form.get("provider", "openai")))
             except (ValueError, Busy) as exc:
-                return render(request, error=str(exc), status=429 if isinstance(exc, Busy) else 400)
+                return render(request, error=str(exc), status=429 if isinstance(exc, Busy) else 400, question=question)
         return RedirectResponse(f"/briefs/{job}", status_code=303)
 
     def owner_brief(job):

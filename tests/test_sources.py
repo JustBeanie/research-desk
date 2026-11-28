@@ -5,7 +5,7 @@ import pytest
 
 from research_desk.config import Config
 from research_desk.providers import generate
-from research_desk.retrieval import UpstreamError, approved_url, retrieve
+from research_desk.retrieval import UpstreamError, approved_url, retrieve, validate_query
 
 
 @pytest.mark.parametrize("url", [
@@ -14,6 +14,27 @@ from research_desk.retrieval import UpstreamError, approved_url, retrieve
 ])
 def test_reject_unapproved_sources(url):
     assert not approved_url(url)
+
+
+async def test_direct_public_page_uses_isolated_fetcher(tmp_path):
+    config = Config(
+        tmp_path / "data.sqlite3", "https://desk.example.com", "reader", "owner",
+        webhook="https://workflow.example.com/webhook", webhook_token="fixture",
+        public_fetch_url="http://fetcher.example.internal/fetch",
+    )
+
+    def respond(request):
+        assert request.url.host == "fetcher.example.internal"
+        assert "authorization" not in request.headers
+        assert json.loads(request.content) == {"url": "https://example.org/read"}
+        return httpx.Response(200, json={"source": {
+            "url": "https://example.org/read", "title": "Public example", "text": "Sample public text",
+        }})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        sources = await retrieve(config, client, validate_query("https://example.org/read#part"))
+    assert sources == [{"id": "S1", "url": "https://example.org/read", "title": "Public example",
+                        "text": "Sample public text"}]
 
 
 @pytest.mark.parametrize("name", ["openai", "openrouter"])
