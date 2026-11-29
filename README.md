@@ -1,10 +1,10 @@
-# Research Desk
+# <img src="research_desk/static/research-desk.png" width="48" height="48" alt=""> Research Desk
 
 [![CI](https://github.com/JustBeanie/research-desk/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/JustBeanie/research-desk/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Keep it chill](docs/low-cortisol.svg)](https://github.com/JustBeanie/chill-foss/blob/main/CHILL.md)
 
-Turn a question or a public web page into a brief with citations. Use the browser or an OAuth-capable MCP client. Export finished briefs as Markdown.
+Turn a question or a public web page into a brief with citations. Use the browser or an OAuth-capable MCP client. Export finished briefs as Markdown, bookmark their sources in Karakeep, or queue private snapshots in ArchiveBox.
 
 <a href="https://www.buymeacoffee.com/JustBeanie"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" width="180" align="middle"></a> <a href="https://github.com/JustBeanie/chill-foss/blob/main/CHILL.md"><img src="docs/chill-button.svg" alt="Keep it chill: the Low-Cortisol Project Standard" width="180" align="middle"></a>
 
@@ -21,6 +21,8 @@ flowchart LR
     Workflow --> Crawl["Firecrawl extraction"]
     Desk --> Models["OpenAI or OpenRouter"]
     Desk -->|Markdown export| Nextcloud["Nextcloud via WebDAV"]
+    Desk -->|Bookmark citations| Karakeep
+    Desk -->|Queue snapshots| ArchiveBox
 ```
 
 ## Run the demo
