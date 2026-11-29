@@ -101,6 +101,8 @@ async def test_fixture_retrieval_and_model_controls(tmp_path, name):
         if name == "openai":
             assert request.url.host == "api.openai.com"
             assert body["store"] is False
+            facts = body["text"]["format"]["schema"]["properties"]["facts"]
+            assert (facts["minItems"], facts["maxItems"]) == (1, 6)
             return httpx.Response(200, json={"status": "completed", "output": [
                 {"type": "message", "content": [{"type": "output_text", "text": output}]},
             ]})
