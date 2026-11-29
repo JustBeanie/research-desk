@@ -37,6 +37,35 @@ async def test_direct_public_page_uses_isolated_fetcher(tmp_path):
                         "text": "Sample public text"}]
 
 
+@pytest.mark.parametrize("scheme, response_scheme, expected_fetcher, accepted", [
+    ("https", "https", "reader.example.internal", True),
+    ("https", "http", "reader.example.internal", False),
+    ("http", "http", "fetcher.example.internal", True),
+])
+async def test_brief_url_uses_shared_reader_only_for_https(tmp_path, scheme, response_scheme, expected_fetcher,
+                                                     accepted):
+    config = Config(
+        tmp_path / "data.sqlite3", "https://desk.example.com", "reader", "owner",
+        webhook="https://workflow.example.com/webhook", webhook_token="fixture",
+        public_fetch_url="http://fetcher.example.internal/fetch", reader_fetch_url="http://reader.example.internal/source",
+    )
+
+    def respond(request):
+        assert request.url.host == expected_fetcher
+        assert "authorization" not in request.headers
+        assert json.loads(request.content) == {"url": f"{scheme}://example.org/read"}
+        return httpx.Response(200, json={"source": {
+            "url": f"{response_scheme}://example.org/final", "title": "Page", "text": "Article text",
+        }})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        sources = await retrieve(config, client, f"{scheme}://example.org/read#chapter")
+    assert bool(sources) is accepted
+    if accepted:
+        assert sources == [{"id": "S1", "url": f"{response_scheme}://example.org/final", "title": "Page",
+                            "text": "Article text"}]
+
+
 async def test_question_can_cite_allowlisted_release_from_workflow(tmp_path):
     config = Config(
         tmp_path / "data.sqlite3", "https://desk.example.com", "reader", "owner",
