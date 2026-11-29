@@ -88,3 +88,57 @@ async def test_reader_fetch_checks_the_destination_of_each_redirect(monkeypatch,
         assert response.json() == {"source": {
             "url": target, "media_type": "text/html", "document": "<main>Readable text.</main>",
         }}
+
+
+@pytest.mark.parametrize("mode, calls", [
+    ("readable", 0), ("shell", 1), ("http_error", 1), ("opt_out", 0),
+    ("private_redirect", 0), ("lab_redirect", 0), ("http_redirect", 0), ("unsafe_renderer_result", 1),
+])
+async def test_reader_only_renders_after_an_eligible_read_failure(monkeypatch, mode, calls):
+    endpoint = "http://renderer.example.com:3000/scrape"
+    original_client = httpx.AsyncClient
+    rendered = []
+
+    async def resolve(host, port, **kwargs):
+        address = "127.0.0.2" if host == "private.example.com" else "93.184.216.34"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))]
+
+    def respond(request):
+        if str(request.url) == endpoint:
+            rendered.append(request)
+            return httpx.Response(200, json={
+                "url": "https://private.example.com/" if mode == "unsafe_renderer_result" else "https://example.org/",
+                "pageStatusCode": 200, "contentType": "text/html; charset=utf-8",
+                "content": "<main>Rendered article.</main><script>Script text.</script>",
+            })
+        redirects = {
+            "private_redirect": "https://private.example.com/",
+            "lab_redirect": "https://desk.example.net/",
+            "http_redirect": "http://example.org/",
+        }
+        if mode in redirects:
+            return httpx.Response(302, headers={"location": redirects[mode]})
+        if mode == "http_error":
+            return httpx.Response(403)
+        text = b"<main>Direct article.</main>" if mode == "readable" else b"<title>Example</title><div id='app'></div>"
+        return httpx.Response(200, headers={"content-type": "text/html"}, stream=httpx.ByteStream(text))
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+    monkeypatch.setenv("RD_BLOCKED_DOMAINS", "example.net")
+    monkeypatch.setenv("RD_READER_FIRECRAWL_URL", endpoint)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original_client(
+        transport=httpx.MockTransport(respond), **kw,
+    ))
+    transport = httpx.ASGITransport(app=public_fetch.create_reader_app())
+    async with original_client(transport=transport, base_url="http://fetcher") as client:
+        response = await client.post("/fetch", json={"url": "https://example.org/", "fallback": mode != "opt_out"})
+    assert len(rendered) == calls
+    page = response.json()
+    if mode in {"shell", "http_error"}:
+        assert page["source"]["document"] == "Rendered article."
+        assert page["source"]["renderer"] == "firecrawl"
+    elif mode in {"readable", "opt_out"}:
+        assert page["source"]["media_type"] == "text/html"
+        assert "renderer" not in page["source"]
+    else:
+        assert "error" in page and "source" not in page
