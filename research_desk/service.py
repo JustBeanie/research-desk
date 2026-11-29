@@ -6,9 +6,10 @@ from uuid import UUID
 
 from prometheus_client import CollectorRegistry, Counter, Histogram, PlatformCollector, ProcessCollector
 
+from .archives import submit_sources
 from .providers import generate
 from .retrieval import UpstreamError, retrieve, validate_query
-from .store import Store
+from .store import Busy, Store
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +48,15 @@ class ResearchService:
         PlatformCollector(registry=self.metrics)
         self.jobs = Counter("research_jobs", "Completed jobs by outcome", ["outcome"], registry=self.metrics)
         self.duration = Histogram("research_job_duration_seconds", "Time to run a job", registry=self.metrics)
+        self.archive_slots = asyncio.Semaphore(2)
+
+    async def archive_sources(self, brief, destination):
+        if destination not in self.config.archive_targets:
+            raise ValueError("That archive destination is unavailable.")
+        if self.archive_slots.locked():
+            raise Busy("Source saves are busy. Try again in a moment.")
+        async with self.archive_slots:
+            return await submit_sources(self.config, self.client, destination, brief["result"]["sources"])
 
     def submit(self, request_id, question, provider):
         try:

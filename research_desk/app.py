@@ -12,6 +12,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.templating import Jinja2Templates
 
+from .archives import ArchiveTarget
 from .config import Config
 from .oauth import CREATE_SCOPE, METADATA_PATH, READ_SCOPE, build_mcp
 from .providers import OPENAI_ENDPOINT, OPENROUTER_ENDPOINT
@@ -98,7 +99,7 @@ def create_app(config=None, transport=None):
         # Native form posts need their same-origin Origin for the check above.
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+            "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; "
             "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         )
         return response
@@ -115,11 +116,12 @@ def create_app(config=None, transport=None):
     async def home(request: Request):
         return render(request)
 
-    def render(request, brief=None, error=None, status=200, question=""):
+    def render(request, brief=None, error=None, status=200, question="", archive_result=None):
         return TEMPLATES.TemplateResponse(request, "desk.html", {
             "request_id": str(uuid4()), "jobs": service.store.recent(config.owner),
             "brief": brief, "error": error, "dav": bool(config.dav_url),
             "question": question,
+            "archive_targets": config.archive_targets, "archive_result": archive_result,
             "demo": config.demo, "openai": bool(config.openai_key), "openrouter": bool(config.openrouter_key),
         }, status_code=status)
 
@@ -186,6 +188,17 @@ def create_app(config=None, transport=None):
         except (httpx.HTTPError, TimeoutError) as exc:
             raise HTTPException(502, "Nextcloud export failed. Try again.") from exc
         return PlainTextResponse("Brief saved to Nextcloud.")
+
+    @app.post("/briefs/{job}/sources/{destination}")
+    async def save_sources(request: Request, job: str, destination: ArchiveTarget):
+        if destination not in config.archive_targets:
+            raise HTTPException(404)
+        brief = completed_brief(job)
+        try:
+            result = await service.archive_sources(brief, destination)
+        except Busy as exc:
+            return render(request, brief, error=str(exc), status=429)
+        return render(request, brief, archive_result=result, status=502 if result["failed"] else 200)
 
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     if mcp_app:

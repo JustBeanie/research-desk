@@ -20,6 +20,10 @@ class Config:
     dav_url: str = ""
     dav_user: str = ""
     dav_password: str = ""
+    karakeep_url: str = ""
+    karakeep_token: str = ""
+    archivebox_url: str = ""
+    archivebox_token: str = ""
     mcp_url: str = ""
     issuer: str = ""
     oauth_subject: str = ""
@@ -29,8 +33,8 @@ class Config:
     def __post_init__(self):
         browser = urlsplit(self.browser_origin)
         if self.demo:
-            if browser.hostname not in {"127.0.0.1", "localhost"} or self.mcp_url:
-                raise ValueError("Demo mode requires a loopback browser and disables remote MCP")
+            if browser.hostname not in {"127.0.0.1", "localhost"} or self.mcp_url or self.archive_targets:
+                raise ValueError("Demo mode requires a loopback browser and disables MCP and archives")
             return
         if self.provider_proxy:
             proxy = urlsplit(self.provider_proxy)
@@ -56,6 +60,18 @@ class Config:
         dav = urlsplit(self.dav_url)
         if self.dav_url and (dav.scheme != "https" or not dav.hostname or not self.dav_user or not self.dav_password):
             raise ValueError("Nextcloud requires HTTPS and app credentials")
+        for name, origin, token in (
+            ("Karakeep", self.karakeep_url, self.karakeep_token),
+            ("ArchiveBox", self.archivebox_url, self.archivebox_token),
+        ):
+            if not (origin or token):
+                continue
+            parsed = urlsplit(origin)
+            if (
+                parsed.scheme not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or origin != f"{parsed.scheme}://{parsed.netloc}" or not token
+            ):
+                raise ValueError(f"Set a private {name} origin and API token")
         if any((self.mcp_url, self.issuer, self.oauth_subject)):
             mcp, issuer = urlsplit(self.mcp_url), urlsplit(self.issuer)
             if (
@@ -83,7 +99,20 @@ class Config:
             dav_url=environ.get("RD_DAV_URL", ""),
             dav_user=environ.get("RD_DAV_USER", ""),
             dav_password=environ.get("RD_DAV_PASSWORD", ""),
+            karakeep_url=environ.get("RD_KARAKEEP_URL", ""),
+            karakeep_token=environ.get("RD_KARAKEEP_TOKEN", ""),
+            archivebox_url=environ.get("RD_ARCHIVEBOX_URL", ""),
+            archivebox_token=environ.get("RD_ARCHIVEBOX_TOKEN", ""),
             mcp_url=environ.get("RD_MCP_URL", ""),
             issuer=environ.get("RD_OAUTH_ISSUER", ""),
             oauth_subject=environ.get("RD_OAUTH_SUBJECT", ""),
         )
+
+    @property
+    def archive_targets(self):
+        return {
+            key: name for key, name, origin in (
+                ("karakeep", "Karakeep", self.karakeep_url),
+                ("archivebox", "ArchiveBox", self.archivebox_url),
+            ) if origin
+        }

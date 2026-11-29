@@ -8,6 +8,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
+from .archives import ArchiveTarget
 from .providers import Provider
 from .retrieval import UpstreamError, bounded_json
 from .store import Busy
@@ -104,5 +105,21 @@ def build_mcp(config, client, service):
         authorized(READ_SCOPE)
         brief = service.store.get(config.owner, job_id)
         return brief if brief is not None else {"error": "Brief not found"}
+
+    if config.archive_targets:
+        @server.tool(
+            annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True, open_world_hint=True),
+            meta={"securitySchemes": [{"type": "oauth2", "scopes": [CREATE_SCOPE]}]},
+        )
+        async def save_brief_sources(job_id: str, destination: ArchiveTarget) -> dict:
+            """Save a completed brief's cited URLs to Karakeep or queue them in private ArchiveBox."""
+            authorized(CREATE_SCOPE)
+            brief = service.store.get(config.owner, job_id)
+            if brief is None or brief["status"] != "complete":
+                return {"error": "Completed brief not found"}
+            try:
+                return await service.archive_sources(brief, destination)
+            except (Busy, ValueError) as exc:
+                return {"error": str(exc)}
 
     return server

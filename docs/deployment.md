@@ -4,7 +4,7 @@
 
 Build the pinned Containerfile with `podman build -t research-desk .`. Run a single worker with a writable volume at `/data` and a read-only root filesystem. Use a pod startup and liveness probe on `/livez`, scrape `/metrics` from private monitoring, and use a Recreate deployment strategy. Do not send these paths through the MCP edge.
 
-Set variables from [.env.example](../.env.example) through your secret manager. Restrict ingress to the trusted reverse proxy. The private browser proxy must strip any incoming `Remote-User`, authenticate the caller, and set its own `Remote-User` header. Restrict Internet egress to the configured providers and issuer. Restrict private egress to the webhook and Nextcloud.
+Set variables from [.env.example](../.env.example) through your secret manager. Restrict ingress to the trusted reverse proxy. The private browser proxy must strip any incoming `Remote-User`, authenticate the caller, and set its own `Remote-User` header. Restrict Internet egress to the configured providers and issuer. Restrict private egress to the webhook, Nextcloud, and any configured archive services.
 
 Set `RD_PROVIDER_PROXY` to a private HTTP CONNECT proxy when the app's network policy blocks direct Internet access. Allow only the OpenAI and OpenRouter HTTPS hosts in that proxy. Webhook, WebDAV, and OAuth traffic use the app's default connection.
 
@@ -24,6 +24,12 @@ The fetcher reads HTML or plain text. It verifies TLS, rechecks and pins the add
 2. Bind a Header Auth credential with name `Authorization` and value `Bearer <shared token>`. Store the same token as `RD_WEBHOOK_TOKEN`. Enable the workflow after its network policy is in place.
 3. Use a Firecrawl deployment whose scraper routes all outbound traffic through an allowlist enforcing the documentation origins in the workflow. Enforce HTTPS, disallow private or reserved destinations and require the policy at each redirect. Restrict network access so direct scraper egress cannot bypass the policy. Workflow URL checks also validate the returned page URL. Commission with a real search and an excluded synthetic redirect before enabling production.
 4. Set the WebDAV URL to an existing dedicated folder, with an app password issued to an account dedicated to Research Desk. Exports use one stable filename per brief.
+
+### Save cited sources
+
+Set `RD_KARAKEEP_URL` and `RD_KARAKEEP_TOKEN` to the private Karakeep origin and its API token. Set `RD_ARCHIVEBOX_URL` and `RD_ARCHIVEBOX_TOKEN` to the private ArchiveBox origin and its API token. Each destination is optional. Use the service origin without an API path or trailing slash. Store tokens with the app's other secrets.
+
+The browser buttons and the MCP `save_brief_sources` tool send only URLs already cited by the completed brief. Karakeep reuses existing bookmarks. ArchiveBox receives depth-zero requests with `only_new` enabled and processes them in the background. Keep ArchiveBox's Archive.org plugin disabled for private storage and restrict both services' fetchers to public destinations. The MCP tool requires `briefs:create`.
 
 ## Hosted MCP
 
