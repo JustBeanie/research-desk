@@ -29,6 +29,8 @@ class Config:
     mcp_url: str = ""
     issuer: str = ""
     oauth_subject: str = ""
+    browser_userinfo_url: str = ""
+    internal_ca: Path | None = None
     day_limit: int = 10
     month_limit: int = 200
 
@@ -54,6 +56,13 @@ class Config:
                 raise ValueError("Set a credential-free HTTP or HTTPS provider proxy URL")
         if not browser.hostname or browser.username or self.browser_origin != f"https://{browser.netloc}":
             raise ValueError("Set a canonical HTTPS browser origin")
+        if self.browser_userinfo_url:
+            userinfo = urlsplit(self.browser_userinfo_url)
+            if (
+                userinfo.scheme != "https" or not userinfo.hostname or userinfo.username is not None
+                or not userinfo.path or userinfo.query or userinfo.fragment
+            ):
+                raise ValueError("Set an HTTPS browser UserInfo endpoint")
         if not (self.webhook and self.webhook_token and self.browser_user and self.owner):
             raise ValueError("Set the webhook, its credential and the browser account")
         webhook = urlsplit(self.webhook)
@@ -119,6 +128,8 @@ class Config:
             mcp_url=environ.get("RD_MCP_URL", ""),
             issuer=environ.get("RD_OAUTH_ISSUER", ""),
             oauth_subject=environ.get("RD_OAUTH_SUBJECT", ""),
+            browser_userinfo_url=environ.get("RD_BROWSER_USERINFO_URL", ""),
+            internal_ca=Path(ca) if (ca := environ.get("RD_INTERNAL_CA")) else None,
         )
 
     @property

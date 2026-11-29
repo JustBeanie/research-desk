@@ -1,4 +1,6 @@
 import asyncio
+import json
+import ssl
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
@@ -27,17 +29,22 @@ TEMPLATES = Jinja2Templates(directory=ROOT / "templates")
 def create_app(config=None, transport=None):
     config = config or Config.from_env()
     limits = httpx.Limits(max_connections=8, max_keepalive_connections=4)
+    internal_trust = None
+    if config.internal_ca:
+        internal_trust = ssl.create_default_context()
+        internal_trust.load_verify_locations(config.internal_ca)
     mounts = {}
     if config.provider_proxy and not config.demo:
+        proxy = httpx.Proxy(config.provider_proxy, ssl_context=internal_trust)
         mounts = {
             f"https://{urlsplit(endpoint).netloc}": httpx.AsyncHTTPTransport(
-                proxy=config.provider_proxy, trust_env=False, limits=limits,
+                proxy=proxy, trust_env=False, limits=limits,
             )
             for endpoint in (OPENAI_ENDPOINT, OPENROUTER_ENDPOINT)
         }
     client = httpx.AsyncClient(
         transport=transport, follow_redirects=False, trust_env=False, timeout=45,
-        limits=limits, mounts=mounts,
+        limits=limits, mounts=mounts, verify=internal_trust or True,
     )
     service = ResearchService(config, client)
     mcp_host = urlsplit(config.mcp_url).netloc if config.mcp_url else None
@@ -94,6 +101,37 @@ def create_app(config=None, transport=None):
             length = request.headers.get("content-length", "")
             if not length.isascii() or not length.isdecimal() or len(length) > 4 or int(length) > 8192:
                 return Response(status_code=413)
+        if config.browser_userinfo_url and host == browser_host and not config.demo:
+            tokens = request.headers.getlist("x-research-desk-access-token")
+            if (
+                len(tokens) != 1 or not tokens[0].isascii() or not tokens[0].isprintable()
+                or not 1 <= len(tokens[0]) <= 4096 or any(char.isspace() for char in tokens[0])
+            ):
+                return Response(status_code=401, headers={"Cache-Control": "no-store"})
+            userinfo_request = client.build_request(
+                "GET", config.browser_userinfo_url, timeout=3,
+                headers={"Authorization": f"Bearer {tokens[0]}", "Accept-Encoding": "identity"},
+            )
+            userinfo_request.headers.pop("cookie", None)
+            try:
+                decision = await client.send(userinfo_request, stream=True)
+                try:
+                    if decision.status_code in (401, 403):
+                        return Response(status_code=401, headers={"Cache-Control": "no-store"})
+                    if decision.status_code != 200 or decision.headers.get("content-encoding", "identity") != "identity":
+                        return Response(status_code=503, headers={"Cache-Control": "no-store"})
+                    payload = bytearray()
+                    async for chunk in decision.aiter_bytes(4096):
+                        if len(payload) + len(chunk) > 16384:
+                            return Response(status_code=503, headers={"Cache-Control": "no-store"})
+                        payload.extend(chunk)
+                    userinfo = json.loads(payload)
+                    if not isinstance(userinfo, dict) or userinfo.get("preferred_username") != config.browser_user:
+                        return Response(status_code=401, headers={"Cache-Control": "no-store"})
+                finally:
+                    await decision.aclose()
+            except (httpx.HTTPError, ValueError):
+                return Response(status_code=503, headers={"Cache-Control": "no-store"})
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -130,6 +168,7 @@ def create_app(config=None, transport=None):
             "question": question,
             "archive_targets": config.archive_targets, "archive_result": archive_result,
             "reader_links": reader_links,
+            "browser_sign_out": bool(config.browser_userinfo_url),
             "demo": config.demo, "openai": bool(config.openai_key), "openrouter": bool(config.openrouter_key),
         }, status_code=status)
 

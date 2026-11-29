@@ -37,6 +37,12 @@ Set `RD_READER_FETCH_URL` on Research Desk to the same reader fetcher's private 
 
 The browser buttons and the MCP `save_brief_sources` tool send only URLs already cited by the completed brief. Karakeep reuses existing bookmarks. ArchiveBox receives depth-zero requests with `only_new` enabled and processes them in the background. Keep ArchiveBox's Archive.org plugin disabled for private storage and restrict both services' fetchers to public destinations. The MCP tool requires `briefs:create`.
 
+## Browser session checks
+
+The LAN browser can check current user access on every request. Set `RD_BROWSER_USERINFO_URL` to the identity provider's HTTPS OpenID Connect UserInfo endpoint. It must validate the access token and resolve current account access on every request. Include `preferred_username` in the response. Configure the browser proxy to remove inbound `X-Research-Desk-Access-Token` values before injecting the signed-in session's access token. Use a server-side session store so signing out invalidates the stored browser session.
+
+Set `RD_INTERNAL_CA` to the internal trust bundle when the deployment uses a private certificate authority. Install that authority only on hosts and containers that need to trust it.
+
 ## Hosted MCP
 
 Use a separate HTTPS hostname and publish only `/mcp` and `/.well-known/oauth-protected-resource/mcp`. Configure an isolated issuer with a pre-registered OAuth client ID of `research-desk-chatgpt`, authorization code flow, S256 PKCE, and ChatGPT's exact displayed callback. Enable RS256 RFC 9068 access tokens, the exact MCP resource audience, and the custom scopes `briefs:read` and `briefs:create`. Set the approved issuer subject in `RD_OAUTH_SUBJECT` and verify the two identity mappings belong to the same owner before enabling the connection.

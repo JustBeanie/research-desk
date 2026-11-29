@@ -1,6 +1,7 @@
 import asyncio
 import json
 import socket
+import ssl
 from enum import Enum
 from html.parser import HTMLParser
 from ipaddress import ip_address
@@ -180,8 +181,9 @@ def source_summary(url, title, text):
 
 async def render_reader_page(endpoint, value, blocked, *, source_only=False):
     url, _, _ = await checked_target(value, blocked, https_only=True)
+    verify = ssl.create_default_context(cafile=ca) if (ca := environ.get("RD_INTERNAL_CA")) else True
     async with (
-        httpx.AsyncClient(timeout=15, trust_env=False) as client,
+        httpx.AsyncClient(timeout=15, trust_env=False, verify=verify) as client,
         client.stream("POST", endpoint, json={
             "url": str(url), "timeout": 12000, "wait_after_load": 500, "skip_tls_verification": False,
         }) as response,
