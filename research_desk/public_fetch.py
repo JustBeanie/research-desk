@@ -169,12 +169,16 @@ def page_text(content_type, decoded):
 async def fetch_page(value, blocked_domains, *, exact_url=None):
     url, content_type, decoded = await fetch_document(value, blocked_domains, PAGE_TYPES, exact_url=exact_url)
     title, text = page_text(content_type, decoded)
+    return source_summary(url, title, text)
+
+
+def source_summary(url, title, text):
     if not text:
         raise PageError(PageFailure.NO_TEXT)
     return {"url": str(url), "title": (title or url.host)[:200], "text": text[:MAX_TEXT]}
 
 
-async def render_reader_page(endpoint, value, blocked):
+async def render_reader_page(endpoint, value, blocked, *, source_only=False):
     url, _, _ = await checked_target(value, blocked, https_only=True)
     async with (
         httpx.AsyncClient(timeout=15, trust_env=False) as client,
@@ -195,23 +199,27 @@ async def render_reader_page(endpoint, value, blocked):
     media_type = str(page.get("contentType", "")).split(";", 1)[0].lower().strip()
     if media_type not in PAGE_TYPES or not isinstance(page.get("content"), str):
         raise PageError(PageFailure.MEDIA_TYPE)
-    _, text = page_text(media_type, page["content"])
+    title, text = page_text(media_type, page["content"])
+    if source_only:
+        return source_summary(final_url, title, text)
     if not text:
         raise PageError(PageFailure.NO_TEXT)
     return {"url": str(final_url), "media_type": "text/plain", "document": text[:READER_TEXT_LIMIT],
             "renderer": "firecrawl"}
 
 
-async def fetch_reader_page(value, blocked, renderer):
+async def fetch_reader_page(value, blocked, renderer, *, source_only=False):
     try:
         async with asyncio.timeout(8 if renderer else 20):
             origin, media_type, document = await fetch_document(value, blocked, PAGE_TYPES, https_only=True)
-            if renderer:
-                _, text = page_text(media_type, document)
+            if renderer or source_only:
+                title, text = page_text(media_type, document)
                 if not text or (len(text) < 200 and any(message in text.lower() for message in (
                     "enable javascript", "javascript is required", "checking your browser",
                 ))):
                     raise PageError(PageFailure.NO_TEXT)
+                if source_only:
+                    return source_summary(origin, title, text)
         return {"url": str(origin), "media_type": media_type, "document": document}
     except PageError as exc:
         if not renderer or exc.failure not in RENDER_FAILURES:
@@ -219,7 +227,7 @@ async def fetch_reader_page(value, blocked, renderer):
     except (httpx.HTTPError, TimeoutError):
         if not renderer:
             raise
-    return await render_reader_page(renderer, value, blocked)
+    return await render_reader_page(renderer, value, blocked, source_only=source_only)
 
 
 def create_app(*, reader=False):
@@ -245,11 +253,12 @@ def create_app(*, reader=False):
         url = payload.get("url") if isinstance(payload, dict) else None
         if not isinstance(url, str) or len(url) > MAX_URL_LENGTH:
             return Response(status_code=400)
-        fallback = renderer if payload.get("fallback") is True else ""
+        source_only = request.url.path == "/source"
+        fallback = renderer if source_only or payload.get("fallback") is True else ""
         try:
             async with asyncio.timeout(25 if fallback else 20), active:
                 if reader:
-                    page = await fetch_reader_page(url, blocked, fallback)
+                    page = await fetch_reader_page(url, blocked, fallback, source_only=source_only)
                 else:
                     page = await fetch_page(url, blocked)
         except PageError as exc:
@@ -258,6 +267,8 @@ def create_app(*, reader=False):
             return JSONResponse({"error": FETCH_UNAVAILABLE})
         return JSONResponse({"source": page})
 
+    if reader:
+        app.add_api_route("/source", fetch, methods=["POST"])
     return app
 
 

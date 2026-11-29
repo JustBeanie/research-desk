@@ -33,6 +33,8 @@ Set `RD_READER_URL` to the separate HTTPS origin of a 13ft reader that accepts `
 
 For citation fallback, set `RD_READER_FIRECRAWL_URL` on the reader fetcher to the private Firecrawl Playwright service's `/scrape` endpoint. The reader opts in with `"fallback": true` in its fetch request. Allow only the fetcher to reach that endpoint and enable Firecrawl's private-address checks and public-only egress. The reader uses rendered text after eligible direct read failures and checks the returned HTTPS destination again.
 
+Set `RD_READER_FETCH_URL` on Research Desk to the same reader fetcher's private `/source` endpoint to use that retrieval chain for briefs started from an HTTPS URL. Allow the Research Desk app to reach the reader fetcher on its internal port. Keep `RD_PUBLIC_FETCH_URL` for HTTP links.
+
 The browser buttons and the MCP `save_brief_sources` tool send only URLs already cited by the completed brief. Karakeep reuses existing bookmarks. ArchiveBox receives depth-zero requests with `only_new` enabled and processes them in the background. Keep ArchiveBox's Archive.org plugin disabled for private storage and restrict both services' fetchers to public destinations. The MCP tool requires `briefs:create`.
 
 ## Hosted MCP

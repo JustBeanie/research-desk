@@ -61,8 +61,10 @@ async def retrieve(config, client, query):
             "text": "For this sample, the release notes record upgrade considerations and fixes.",
         }]
     page_url = public_page_url(query)
-    if page_url and config.public_fetch_url:
-        data = await bounded_json(client, "POST", config.public_fetch_url, json={"url": str(page_url)},
+    reader = bool(page_url and page_url.scheme == "https" and config.reader_fetch_url)
+    fetcher = config.reader_fetch_url if reader else config.public_fetch_url
+    if page_url and fetcher:
+        data = await bounded_json(client, "POST", fetcher, json={"url": str(page_url)},
                                   headers={"Accept-Encoding": "identity"})
         if isinstance(data, dict) and isinstance(data.get("error"), str):
             raise UpstreamError(data["error"][:250])
@@ -86,6 +88,8 @@ async def retrieve(config, client, query):
             continue
         url = source.get("url")
         if not (check_url(url) or (not page_url and approved_release_url(url))) or url in seen:
+            continue
+        if reader and not url.startswith("https://"):
             continue
         if not isinstance(source.get("title"), str) or not isinstance(source.get("text"), str):
             continue

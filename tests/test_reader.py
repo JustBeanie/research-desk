@@ -90,11 +90,13 @@ async def test_reader_fetch_checks_the_destination_of_each_redirect(monkeypatch,
         }}
 
 
-@pytest.mark.parametrize("mode, calls", [
-    ("readable", 0), ("shell", 1), ("http_error", 1), ("opt_out", 0),
-    ("private_redirect", 0), ("lab_redirect", 0), ("http_redirect", 0), ("unsafe_renderer_result", 1),
+@pytest.mark.parametrize("route, mode, calls", [
+    ("/fetch", "readable", 0), ("/fetch", "shell", 1), ("/fetch", "http_error", 1), ("/fetch", "opt_out", 0),
+    ("/fetch", "private_redirect", 0), ("/fetch", "lab_redirect", 0), ("/fetch", "http_redirect", 0),
+    ("/fetch", "unsafe_renderer_result", 1), ("/source", "readable", 0), ("/source", "shell", 1),
+    ("/source", "private_redirect", 0), ("/source", "unsafe_renderer_result", 1),
 ])
-async def test_reader_only_renders_after_an_eligible_read_failure(monkeypatch, mode, calls):
+async def test_reader_only_renders_after_an_eligible_read_failure(monkeypatch, route, mode, calls):
     endpoint = "http://renderer.example.com:3000/scrape"
     original_client = httpx.AsyncClient
     rendered = []
@@ -109,7 +111,7 @@ async def test_reader_only_renders_after_an_eligible_read_failure(monkeypatch, m
             return httpx.Response(200, json={
                 "url": "https://private.example.com/" if mode == "unsafe_renderer_result" else "https://example.org/",
                 "pageStatusCode": 200, "contentType": "text/html; charset=utf-8",
-                "content": "<main>Rendered article.</main><script>Script text.</script>",
+                "content": "<title>Rendered title</title><main>Rendered article.</main><script>Script text.</script>",
             })
         redirects = {
             "private_redirect": "https://private.example.com/",
@@ -120,7 +122,8 @@ async def test_reader_only_renders_after_an_eligible_read_failure(monkeypatch, m
             return httpx.Response(302, headers={"location": redirects[mode]})
         if mode == "http_error":
             return httpx.Response(403)
-        text = b"<main>Direct article.</main>" if mode == "readable" else b"<title>Example</title><div id='app'></div>"
+        text = (b"<title>Direct title</title><main>Direct article.</main>" if mode == "readable"
+                else b"<title>Example</title><div id='app'></div>")
         return httpx.Response(200, headers={"content-type": "text/html"}, stream=httpx.ByteStream(text))
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
@@ -131,10 +134,14 @@ async def test_reader_only_renders_after_an_eligible_read_failure(monkeypatch, m
     ))
     transport = httpx.ASGITransport(app=public_fetch.create_reader_app())
     async with original_client(transport=transport, base_url="http://fetcher") as client:
-        response = await client.post("/fetch", json={"url": "https://example.org/", "fallback": mode != "opt_out"})
+        response = await client.post(route, json={"url": "https://example.org/",
+                                                  "fallback": route == "/fetch" and mode != "opt_out"})
     assert len(rendered) == calls
     page = response.json()
-    if mode in {"shell", "http_error"}:
+    if route == "/source" and mode in {"readable", "shell"}:
+        kind = "Direct" if mode == "readable" else "Rendered"
+        assert page["source"] == {"url": "https://example.org/", "title": f"{kind} title", "text": f"{kind} article."}
+    elif mode in {"shell", "http_error"}:
         assert page["source"]["document"] == "Rendered article."
         assert page["source"]["renderer"] == "firecrawl"
     elif mode in {"readable", "opt_out"}:
