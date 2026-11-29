@@ -29,6 +29,8 @@ The fetcher reads HTML or plain text. It verifies TLS, rechecks and pins the add
 
 Set `RD_KARAKEEP_URL` and `RD_KARAKEEP_TOKEN` to the private Karakeep origin and its API token. Set `RD_ARCHIVEBOX_URL` and `RD_ARCHIVEBOX_TOKEN` to the private ArchiveBox origin and its API token. Each destination is optional. Use the service origin without an API path or trailing slash. Store tokens with the app's other secrets.
 
+Set `RD_READER_URL` to the separate HTTPS origin of a 13ft reader that accepts `/open?url=...`. Research Desk then shows **Open in 13ft** for HTTPS citations. The reader can use a separate instance of `research_desk.public_fetch:create_reader_app` for private HTML retrieval. Give that instance only DNS and public IPv4 egress on TCP port 443, restrict access to the reader, and set `RD_BLOCKED_DOMAINS` to the deployment's own domains.
+
 The browser buttons and the MCP `save_brief_sources` tool send only URLs already cited by the completed brief. Karakeep reuses existing bookmarks. ArchiveBox receives depth-zero requests with `only_new` enabled and processes them in the background. Keep ArchiveBox's Archive.org plugin disabled for private storage and restrict both services' fetchers to public destinations. The MCP tool requires `briefs:create`.
 
 ## Hosted MCP

@@ -35,6 +35,8 @@ aside li { padding: .65rem 0; border-bottom: 1px solid var(--line); }
 aside small { display: block; color: #3d5568; }
 .result { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
 .cite a { margin-inline-start: .35rem; white-space: nowrap; }
+.reader-link { display: inline-block; margin: .2rem 0 .2rem .4rem; padding: .1rem .5rem; border: 1px solid var(--line); border-radius: .25rem; font-size: .875rem; text-decoration: none; white-space: nowrap; }
+.reader-link:hover { border-color: var(--blue); text-decoration: underline; }
 .error { color: #802d36; }
 @media (max-width: 43rem) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 2rem; }

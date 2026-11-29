@@ -24,6 +24,7 @@ class Config:
     karakeep_token: str = ""
     archivebox_url: str = ""
     archivebox_token: str = ""
+    reader_url: str = ""
     mcp_url: str = ""
     issuer: str = ""
     oauth_subject: str = ""
@@ -32,6 +33,13 @@ class Config:
 
     def __post_init__(self):
         browser = urlsplit(self.browser_origin)
+        if self.reader_url:
+            reader = urlsplit(self.reader_url)
+            if (
+                not reader.hostname or reader.username is not None or reader.port not in (None, 443)
+                or self.reader_url != f"https://{reader.netloc}" or reader.hostname == browser.hostname
+            ):
+                raise ValueError("Set 13ft to a separate HTTPS origin")
         if self.demo:
             if browser.hostname not in {"127.0.0.1", "localhost"} or self.mcp_url or self.archive_targets:
                 raise ValueError("Demo mode requires a loopback browser and disables MCP and archives")
@@ -103,6 +111,7 @@ class Config:
             karakeep_token=environ.get("RD_KARAKEEP_TOKEN", ""),
             archivebox_url=environ.get("RD_ARCHIVEBOX_URL", ""),
             archivebox_token=environ.get("RD_ARCHIVEBOX_TOKEN", ""),
+            reader_url=environ.get("RD_READER_URL", ""),
             mcp_url=environ.get("RD_MCP_URL", ""),
             issuer=environ.get("RD_OAUTH_ISSUER", ""),
             oauth_subject=environ.get("RD_OAUTH_SUBJECT", ""),
