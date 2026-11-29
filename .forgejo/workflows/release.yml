@@ -1,0 +1,43 @@
+name: Publish Research Desk release
+
+on:
+  release:
+    types: [published]
+
+concurrency:
+  group: research-desk-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: ${{ github.repository == 'JustBeanie/research-desk' && github.actor == 'JustBeanie' && !github.event.release.draft && !github.event.release.prerelease }}
+    runs-on: lab-linux
+    timeout-minutes: 20
+    steps:
+      - name: Install OCI copy tool
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends skopeo
+      - name: Publish the scanned release image
+        env:
+          CI_SERVER: ${{ github.server_url }}
+          CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REGISTRY_TOKEN: ${{ secrets.RELEASE_REGISTRY_TOKEN }}
+        run: |
+          set -eu
+          umask 077
+          printf '%s\n' "$RELEASE_TAG" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          work=$(mktemp -d)
+          trap 'cd /; rm -rf -- "$work"' EXIT
+          cd "$work"
+          export GIT_ASKPASS="$work/askpass" GIT_TERMINAL_PROMPT=0
+          printf '%s\n' '#!/bin/sh' 'case "$1" in *Username*) echo x-access-token;; *) printf "%s\n" "$CI_TOKEN";; esac' > "$GIT_ASKPASS"
+          chmod 700 "$GIT_ASKPASS"
+          git init -q source
+          cd source
+          git remote add origin "$CI_SERVER/JustBeanie/research-desk.git"
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          git checkout --detach origin/main
+          rm "$GIT_ASKPASS"
+          python3 scripts/publish_release.py

@@ -48,3 +48,9 @@ Remove the public route to roll back exposure. Keep the browser service on its p
 Run `python scripts/backup_sqlite.py /data/research.sqlite3 /backup/research.sqlite3` to create an online, integrity-checked copy. Encrypt the backup and preserve the separate configuration in the secret manager. Restore to an isolated volume and verify a known completed brief and its citations before switching traffic.
 
 CI rehearses this with a sample brief. It takes a backup while the app is running, then opens that copy in a fresh app instance and compares the downloaded Markdown.
+
+## Release images
+
+On Forgejo, create a stable release from a commit on `main` whose `validate` status passed. Use a tag like `v0.1.0` that matches the tagged project's version in `pyproject.toml` and `uv.lock`.
+
+The **Publish Research Desk release** workflow copies the scanned GitHub CI image for that exact commit to `justbeanie/research-desk:<version-tag>` in the Forgejo registry. The workflow reports the immutable digest for deployments. If GitHub CI is delayed or a registry request fails, rerun the release workflow after resolving the failure.
