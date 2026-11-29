@@ -1,7 +1,7 @@
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -16,6 +16,7 @@ from .archives import ArchiveTarget
 from .config import Config
 from .oauth import CREATE_SCOPE, METADATA_PATH, READ_SCOPE, build_mcp
 from .providers import OPENAI_ENDPOINT, OPENROUTER_ENDPOINT
+from .public_url import public_page_url
 from .service import ResearchService, markdown, nextcloud_filename
 from .store import Busy
 
@@ -117,11 +118,18 @@ def create_app(config=None, transport=None):
         return render(request)
 
     def render(request, brief=None, error=None, status=200, question="", archive_result=None):
+        reader_links = {}
+        if config.reader_url and brief and brief["result"]:
+            for source in brief["result"]["sources"]:
+                url = public_page_url(source["url"])
+                if url and url.scheme == "https":
+                    reader_links[source["id"]] = f"{config.reader_url}/open?{urlencode({'url': str(url)})}"
         return TEMPLATES.TemplateResponse(request, "desk.html", {
             "request_id": str(uuid4()), "jobs": service.store.recent(config.owner),
             "brief": brief, "error": error, "dav": bool(config.dav_url),
             "question": question,
             "archive_targets": config.archive_targets, "archive_result": archive_result,
+            "reader_links": reader_links,
             "demo": config.demo, "openai": bool(config.openai_key), "openrouter": bool(config.openrouter_key),
         }, status_code=status)
 

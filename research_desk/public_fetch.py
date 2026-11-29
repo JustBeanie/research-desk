@@ -20,6 +20,7 @@ PAGE_TYPES = {"text/html", "application/xhtml+xml", "text/plain"}
 
 class PageFailure(Enum):
     INVALID_URL = "Use a public HTTP or HTTPS URL."
+    HTTPS_REQUIRED = "Use a public HTTPS URL."
     BLOCKED_HOST = "This hostname is excluded from public page fetching."
     DNS_ERROR = "The page hostname could not be resolved."
     NON_PUBLIC_ADDRESS = "The page resolves to a non-public network address."
@@ -95,11 +96,12 @@ async def resolve_public(host, port):
     return str(ipv4[0])
 
 
-async def fetch_document(value, blocked_domains, media_types, *, exact_url=None, require_complete=False):
+async def fetch_document(value, blocked_domains, media_types, *, exact_url=None, require_complete=False,
+                         https_only=False):
     for _ in range(5):
         url = public_page_url(value)
-        if url is None:
-            raise PageError(PageFailure.INVALID_URL)
+        if url is None or (https_only and url.scheme != "https"):
+            raise PageError(PageFailure.HTTPS_REQUIRED if https_only else PageFailure.INVALID_URL)
         host = url.raw_host.decode("ascii")
         if exact_url is not None and str(url) != exact_url:
             raise PageError(PageFailure.BLOCKED_HOST)
@@ -159,7 +161,7 @@ async def fetch_page(value, blocked_domains, *, exact_url=None):
     return {"url": str(url), "title": title[:200], "text": text[:MAX_TEXT]}
 
 
-def create_app():
+def create_app(*, reader=False):
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
     blocked = tuple(domain.strip().lower().strip(".") for domain in environ.get("RD_BLOCKED_DOMAINS", "").split(",")
                     if domain.strip())
@@ -183,7 +185,11 @@ def create_app():
             return Response(status_code=400)
         try:
             async with asyncio.timeout(20), active:
-                page = await fetch_page(url, blocked)
+                if reader:
+                    origin, media_type, document = await fetch_document(url, blocked, PAGE_TYPES, https_only=True)
+                    page = {"url": str(origin), "media_type": media_type, "document": document}
+                else:
+                    page = await fetch_page(url, blocked)
         except PageError as exc:
             return JSONResponse({"error": PAGE_ERROR_MESSAGES.get(exc.failure, FETCH_UNAVAILABLE)})
         except (httpx.HTTPError, TimeoutError, ValueError):
@@ -191,3 +197,7 @@ def create_app():
         return JSONResponse({"source": page})
 
     return app
+
+
+def create_reader_app():
+    return create_app(reader=True)
