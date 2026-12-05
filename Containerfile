@@ -13,7 +13,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 RD_DATABASE=/data/research.sqli
 COPY --from=dependencies /app/.venv .venv
 COPY research_desk ./research_desk
 COPY scripts/backup_sqlite.py ./scripts/backup_sqlite.py
-RUN apk add --no-cache --upgrade 'krb5-libs>=1.22.3-r0' && install -d -m 0700 -o 10001 -g 10001 /data
+RUN apk add --no-cache --upgrade 'krb5-libs>=1.22.3-r0' 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' && install -d -m 0700 -o 10001 -g 10001 /data
 USER 10001:10001
 EXPOSE 8080
 CMD ["/app/.venv/bin/uvicorn", "research_desk.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--limit-concurrency", "32"]
